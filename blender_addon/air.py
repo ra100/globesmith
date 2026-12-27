@@ -17,6 +17,7 @@ import math
 import bpy
 from mathutils import Vector
 
+from . import cloud_bridge
 from .cloud_bridge import _math, _new_group, _socket, _vmath
 
 SUN = "Planet Gen Sun"
@@ -41,6 +42,8 @@ AEROSOL_ASYMMETRY = 0.76
 
 # The shell stays this far outside the cloud shell, which stands at 1.004.
 LOWEST_SHELL = 1.006
+# How fast sunlight fades on clouds that see the sun below the horizon.
+DUSK_FADE = 25.0
 # The mesh is a little flatter than a sphere.
 MESH_MARGIN = 1.0004
 
@@ -116,6 +119,15 @@ class _Number:
     def times(self, other):
         return self._vector("MULTIPLY", other)
 
+    def raised(self, exponent):
+        """Every channel of a color to the power of `exponent`."""
+        apart = self.tree.nodes.new("ShaderNodeSeparateXYZ")
+        together = self.tree.nodes.new("ShaderNodeCombineXYZ")
+        self.tree.links.new(self.socket, apart.inputs[0])
+        for channel, result in zip(apart.outputs, together.inputs):
+            self.tree.links.new(_Number(self.tree, channel).power(exponent).socket, result)
+        return _Number(self.tree, together.outputs[0])
+
     def length(self):
         return self._vector("LENGTH", output="Value")
 
@@ -145,7 +157,7 @@ def _in_object_space(tree, socket):
     node.convert_from = "WORLD"
     node.convert_to = "OBJECT"
     tree.links.new(socket, node.inputs[0])
-    return _Number(tree, node.outputs[0]).normalized()
+    return _Number(tree, node.outputs[0])
 
 
 def _picture(tree, image, x, y):
@@ -178,8 +190,10 @@ def _build_group(image):
     scale = (height + 1.0).at_least(LOWEST_SHELL) * MESH_MARGIN
     place = _Number(group, coords.outputs["Object"]).scaled(scale)
     incoming = _in_object_space(group, nodes.new("ShaderNodeNewGeometry").outputs["Incoming"])
-    ray = incoming.scaled(_Number(group, _math(group, "ADD", -1.0, 0.0)))
-    sun = _in_object_space(group, inputs.outputs["Sun Direction"])
+    ray = incoming.normalized().scaled(_Number(group, _math(group, "ADD", -1.0, 0.0)))
+    sun = _in_object_space(group, inputs.outputs["Sun Direction"]).normalized()
+    traveled = _Number(group, nodes.new("ShaderNodeLightPath").outputs["Ray Length"])
+    traveled = traveled * incoming.length() * scale
 
     along = place.dot(ray)
     entering = along.below(0.0)
@@ -197,9 +211,14 @@ def _build_group(image):
     # Where these lie in the picture.
     row_place = elevation.sign() * elevation.magnitude().root() * 0.5 + 0.5
     row = row_place * (ELEVATIONS - 1)
-    ground_path = (1.0 - up.root()) * (PATHS - 1)
+    # Sine of a leaving ray's angle over the horizon at its start.
+    before_lowest = along - traveled
+    start_up = before_lowest / (nearest * nearest + before_lowest * before_lowest).root()
+    started_inside = (1.0 - entering) * traveled.below(along * 1.999)
+    ground_up = _choose(started_inside, start_up, up)
+    ground_path = (1.0 - ground_up.root()) * (PATHS - 1)
     edge_path = ((nearest - 1.0) / height).root().at_most(1.0) * (PATHS - 1) + PATHS
-    path = _choose(hits_ground, ground_path, edge_path)
+    path = _choose(hits_ground.at_least(started_inside), ground_path, edge_path)
     across = ((1.0 - up * up) * (1.0 - elevation * elevation)).root().at_least(1.0e-4)
     turn = (((toward_sun + up * elevation) / across) * 0.5 + 0.5).clamped() * (TURNS - 1)
     left = turn.floor().at_most(TURNS - 2)
@@ -218,8 +237,11 @@ def _build_group(image):
     sky = _picture(group, image, row_place * (2 * PATHS - 1), path * 0.0 + (2 * ELEVATIONS + LINE_ROWS + 1.5))
 
     # Entering rays get all of it. A ray that leaves gets something only if it
-    # comes from the ground, since one that passed the edge has had its share.
-    from_ground = hits_ground * (1.0 - entering)
+    # started inside, since any other has had its share. The cloud shell stands
+    # higher than real clouds, so that light from it counts as light from the
+    # ground, dimmed further when it comes from below the horizon.
+    from_ground = (1.0 - entering) * _choose(hits_ground, 1.0, started_inside)
+    passed = passed.raised(1.0 + DUSK_FADE * (0.0 - start_up).at_least(0.0) * from_ground)
     light = haze.scaled(entering).plus(sky.scaled(from_ground))
     sunlight = _Number(group, inputs.outputs["Sun Light"])
     emission = nodes.new("ShaderNodeEmission")
@@ -281,7 +303,9 @@ def _material(image, lamp):
     return material
 
 
-def _follow_lamp(shell, lamp):
+def _follow_direction(direction, lamp):
+    """Keeps a vector socket pointing at the sun."""
+
     def turn(axis):
         return (
             "TRANSFORMS",
@@ -295,7 +319,6 @@ def _follow_lamp(shell, lamp):
 
     # The lamp shines along its -z axis; this is the other way.
     turns = {"x": turn("X"), "y": turn("Y"), "z": turn("Z")}
-    direction = shell.inputs["Sun Direction"]
     for index, expression in enumerate(
         (
             "cos(z)*sin(y)*cos(x)+sin(z)*sin(x)",
@@ -304,6 +327,22 @@ def _follow_lamp(shell, lamp):
         )
     ):
         _drive(direction, index, expression, turns)
+
+
+def light_clouds():
+    """Lets the clouds of the live planet turn to the sun, once both are there."""
+    lamp = bpy.data.objects.get(SUN)
+    material = bpy.data.materials.get(cloud_bridge.LIVE_MATERIAL)
+    if lamp is None or material is None or material.get("planetgen_sun") == lamp:
+        return
+    for node in material.node_tree.nodes:
+        if node.type == "GROUP" and "Sun Direction" in node.inputs:
+            _follow_direction(node.inputs["Sun Direction"], lamp)
+    material["planetgen_sun"] = lamp
+
+
+def _follow_lamp(shell, lamp):
+    _follow_direction(shell.inputs["Sun Direction"], lamp)
 
     def value(path):
         return "SINGLE_PROP", {"id_type": "LIGHT", "id": lamp.data, "data_path": path}
@@ -347,6 +386,7 @@ def show(light, planet, collection, swap, sphere):
     """Puts the app's sun and air around `planet`. `swap` loads a picture in place
     of the former one, `sphere` makes a mesh."""
     lamp = _lamp(planet, collection, light)
+    light_clouds()
     shell = bpy.data.objects.get(AIR)
     air = light["air"]
     if air is not None:

@@ -366,6 +366,9 @@ def build_cloud_group(sampler, scale=None, name=CLOUD_GROUP):
         defaults["Scale"] = scale
     for name, value in defaults.items():
         _socket(group, name, "INPUT", "NodeSocketFloat", value)
+    # Set by the live link. Without a direction clouds are lit like a flat surface.
+    _socket(group, "Sun Direction", "INPUT", "NodeSocketVector")
+    _socket(group, "Sun Facing", "INPUT", "NodeSocketFloat", 1.0, 0.0, 4.0)
 
     gi = tree.nodes.new("NodeGroupInput")
     gi.location = (-2600, 0)
@@ -508,7 +511,10 @@ def build_cloud_group(sampler, scale=None, name=CLOUD_GROUP):
     bsdf.location = (1100, 0)
     bsdf.inputs["Base Color"].default_value = (1.0, 1.0, 1.0, 1.0)
     bsdf.inputs["Roughness"].default_value = 1.0
-    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    # The sides and tops of clouds face a low sun that the ground below hardly gets.
+    toward_sun = _vmath(tree, "SCALE", inp["Sun Direction"], scale=inp["Sun Facing"], location=(900, -350))
+    normal = _vmath(tree, "ADD", bump.outputs["Normal"], toward_sun, location=(1000, -250))
+    links.new(_vmath(tree, "NORMALIZE", normal, location=(1050, -150)), bsdf.inputs["Normal"])
     transparent = tree.nodes.new("ShaderNodeBsdfTransparent")
     transparent.location = (1100, 250)
     shader = tree.nodes.new("ShaderNodeMixShader")

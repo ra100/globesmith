@@ -44,6 +44,9 @@ maps, as in the preview, and the cloud shell is hidden.
 | Cut out | A holdout copy that only the camera sees | The planet can come from another render, and still covers what is behind it |
 | Stars | A procedural world that only camera and reflections see | No picture to ship, sharp at any size, no noise from sampling it |
 
+Clouds in the app stay bright until the sun sets for them, since their sides face it.
+The flat cloud shell got dim and gray there, so its normals lean toward the sun.
+
 The thin layers high in the air (airglow, night-shining clouds) and auroras are not in
 the shell; they belong to the final render of step 5. Views from inside the air are not
 covered either. EEVEE draws the shell roughly.
