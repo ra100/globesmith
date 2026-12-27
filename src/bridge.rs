@@ -1201,6 +1201,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder);
     }
 
+    #[test]
+    fn a_drag_in_blender_is_one_step() {
+        let (bridge, folder) = bridge("drag");
+        let earth = crate::presets::preset_file("EARTH");
+        bridge.show(&earth);
+        {
+            let mut state = bridge.shared.state();
+            for (number, water_loss) in [(1, 0.125), (2, 0.25), (3, 0.75)] {
+                let edit = format!(r#"{{"number":{number},"set":{{"water_loss":{water_loss}}}}}"#);
+                let edit = serde_json::from_str(&edit).expect("an edit");
+                // However slow this computer is, the drag has not rested.
+                state.edited_at = state.edited_at.map(|_| Instant::now());
+                state.edit(&edit).expect("a sound change");
+            }
+            state.walk_history(-1);
+            assert_eq!(state.shown, Some(earth));
+        }
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
     /// Nothing calls the bridge between the steps, as with a minimized window.
     #[test]
     fn blender_walks_the_history_while_the_app_stands_still() {
@@ -1213,10 +1234,9 @@ mod tests {
             client.send(request);
             client.next_of("settings")["values"]["water_loss"].take()
         };
-        water_loss_after(r#"{"edit":{"number":1,"set":{"water_loss":0.125}}}"#);
-        water_loss_after(r#"{"edit":{"number":2,"set":{"water_loss":0.25}}}"#);
+        water_loss_after(r#"{"edit":{"number":1,"set":{"water_loss":0.25}}}"#);
         std::thread::sleep(STEP_PAUSE);
-        water_loss_after(r#"{"edit":{"number":3,"set":{"water_loss":0.5}}}"#);
+        water_loss_after(r#"{"edit":{"number":2,"set":{"water_loss":0.75}}}"#);
         assert_eq!(water_loss_after(r#"{"history":-1}"#), 0.25);
         assert_eq!(water_loss_after(r#"{"history":-1}"#), start);
         assert_eq!(water_loss_after(r#"{"history":1}"#), 0.25);
@@ -1224,7 +1244,7 @@ mod tests {
         let edited = bridge.take_edited().expect("a change");
         assert_eq!(edited.water_loss, 0.25);
         bridge.show(&edited);
-        assert_eq!(water_loss_after(r#"{"history":1}"#), 0.5);
+        assert_eq!(water_loss_after(r#"{"history":1}"#), 0.75);
         drop(client);
         drop(bridge);
         let _ = std::fs::remove_dir_all(folder);
