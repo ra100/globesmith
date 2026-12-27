@@ -24,6 +24,7 @@ use crate::atmosphere::shell::Shell;
 use crate::camera::Placed;
 use crate::export::{self, ExportConfig, ExportLayers, ExportProgress};
 use crate::gpu::GpuContext;
+use crate::history::SharedHistory;
 use crate::openexr_writer::AtomicScanlineExrWriter;
 use crate::planet_file::PlanetFile;
 use crate::rivers::MeshCache;
@@ -260,8 +261,7 @@ struct State {
     /// The planet as Blender changed it, until the app has taken it over.
     edited: Option<PlanetFile>,
     edited_at: Option<Instant>,
-    /// Steps that Blender wants the app to redo, or to undo if negative.
-    history: i32,
+    history: SharedHistory,
     camera: Option<Framed>,
     /// Counts the planets shown, so that a client knows which one it has.
     revision: u64,
@@ -315,15 +315,42 @@ impl State {
             .map_or(Ok(shown.clone()), |name| settings::preset(&shown, name))
             .and_then(|planet| settings::changed(&planet, &edit.set));
         if let Ok(planet) = &planet {
-            self.show(planet);
-            self.edited = Some(planet.clone());
-            self.edited_at = Some(Instant::now());
+            // The app records steps too, but stands still while its window is hidden.
+            if self.left_of(STEP_PAUSE).is_none() {
+                self.history.lock().record(&shown);
+            }
+            self.take_edit(planet);
         }
         // A refused change counts as seen, so that Blender goes back to the settings.
         if let Some(settings) = &mut self.settings {
             settings.edit = edit.number;
         }
         planet.map(|_| ())
+    }
+
+    /// Goes `steps` forward in the app's history, or back if negative.
+    fn walk_history(&mut self, steps: i32) {
+        for _ in 0..steps.unsigned_abs() {
+            let Some(shown) = self.shown.clone() else {
+                return;
+            };
+            let planet = if steps < 0 {
+                self.history.lock().undo(&shown)
+            } else {
+                self.history.lock().redo(&shown)
+            };
+            let Some(planet) = planet else {
+                return;
+            };
+            self.take_edit(&planet);
+        }
+    }
+
+    /// Shows `planet` in Blender, and later in the app.
+    fn take_edit(&mut self, planet: &PlanetFile) {
+        self.show(planet);
+        self.edited = Some(planet.clone());
+        self.edited_at = Some(Instant::now());
     }
 
     /// What is left of a pause of this length since the last change in Blender.
@@ -365,15 +392,20 @@ pub struct Bridge {
 
 impl Bridge {
     /// Starts to listen, and leaves the address where the add-on looks for it.
-    pub fn start(repaint: &egui::Context, meshes: MeshCache) -> Result<Self, String> {
+    pub fn start(
+        repaint: &egui::Context,
+        meshes: MeshCache,
+        history: SharedHistory,
+    ) -> Result<Self, String> {
         let folder = user_folder().ok_or("no folder for user data")?;
-        Self::start_in(&folder, repaint, meshes)
+        Self::start_in(&folder, repaint, meshes, history)
     }
 
     fn start_in(
         user_folder: &Path,
         repaint: &egui::Context,
         meshes: MeshCache,
+        history: SharedHistory,
     ) -> Result<Self, String> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -399,7 +431,7 @@ impl Bridge {
                 settings: None,
                 edited: None,
                 edited_at: None,
-                history: 0,
+                history,
                 camera: None,
                 revision: 0,
                 size: SIZES[0],
@@ -453,6 +485,7 @@ impl Bridge {
         let mut state = self.shared.state();
         // A change from Blender that the app has not taken over yet is newer.
         if state.edited.is_none() {
+            state.history.lock().record(planet);
             state.show(planet);
             self.shared.changed.notify_all();
         }
@@ -461,11 +494,6 @@ impl Bridge {
     /// The planet as Blender changed it since the last call.
     pub fn take_edited(&self) -> Option<PlanetFile> {
         self.shared.state().edited.take()
-    }
-
-    /// Steps that Blender wants redone since the last call, or undone if negative.
-    pub fn take_history_steps(&self) -> i32 {
-        std::mem::take(&mut self.shared.state().history)
     }
 
     /// Blender's camera, while the app's view is to follow it.
@@ -676,7 +704,7 @@ fn apply(state: &mut State, request: &Request) {
     {
         log::warn!("a change from Blender is left out: {error}");
     }
-    state.history += request.history.unwrap_or(0);
+    state.walk_history(request.history.unwrap_or(0));
     if let Some(camera) = &request.camera {
         state.camera = match camera {
             Camera::Own => None,
@@ -1127,8 +1155,13 @@ mod tests {
 
     fn bridge(name: &str) -> (Bridge, PathBuf) {
         let folder = std::env::temp_dir().join(format!("bridge-{name}-{}", std::process::id()));
-        let bridge = Bridge::start_in(&folder, &egui::Context::default(), MeshCache::default())
-            .expect("a free port");
+        let bridge = Bridge::start_in(
+            &folder,
+            &egui::Context::default(),
+            MeshCache::default(),
+            SharedHistory::new(crate::presets::preset_file("EARTH")),
+        )
+        .expect("a free port");
         (bridge, folder)
     }
 
@@ -1161,6 +1194,35 @@ mod tests {
         client.next_of("controls");
         std::thread::sleep(GREETING_TIMEOUT + Duration::from_secs(1));
         assert!(bridge.shared.state().connected);
+        drop(client);
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// Nothing calls the bridge between the steps, as with a minimized window.
+    #[test]
+    fn blender_walks_the_history_while_the_app_stands_still() {
+        let (bridge, folder) = bridge("history");
+        bridge.show(&crate::presets::preset_file("EARTH"));
+        let mut client = Blender::connect(&bridge, None);
+        client.send(r#"{"busy":true}"#);
+        let start = client.next_of("settings")["values"]["water_loss"].take();
+        let mut water_loss_after = |request: &str| {
+            client.send(request);
+            client.next_of("settings")["values"]["water_loss"].take()
+        };
+        water_loss_after(r#"{"edit":{"number":1,"set":{"water_loss":0.125}}}"#);
+        water_loss_after(r#"{"edit":{"number":2,"set":{"water_loss":0.25}}}"#);
+        std::thread::sleep(STEP_PAUSE);
+        water_loss_after(r#"{"edit":{"number":3,"set":{"water_loss":0.5}}}"#);
+        assert_eq!(water_loss_after(r#"{"history":-1}"#), 0.25);
+        assert_eq!(water_loss_after(r#"{"history":-1}"#), start);
+        assert_eq!(water_loss_after(r#"{"history":1}"#), 0.25);
+        // The app catches up with the present, and takes nothing for a new step.
+        let edited = bridge.take_edited().expect("a change");
+        assert_eq!(edited.water_loss, 0.25);
+        bridge.show(&edited);
+        assert_eq!(water_loss_after(r#"{"history":1}"#), 0.5);
         drop(client);
         drop(bridge);
         let _ = std::fs::remove_dir_all(folder);
@@ -1217,10 +1279,6 @@ mod tests {
         assert_eq!((camera.place, frame), ([0.0, -3.0, 0.0], [1.0, 0.5]));
         client.send(r#"{"camera":"own"}"#);
         while bridge.camera().is_some() {
-            std::thread::yield_now();
-        }
-        client.send(r#"{"history":-1}"#);
-        while bridge.take_history_steps() != -1 {
             std::thread::yield_now();
         }
         drop(client);
