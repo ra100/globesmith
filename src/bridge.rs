@@ -10,6 +10,7 @@
 //! be hidden or busy without holding up the maps, and the maps never hold up the
 //! preview.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ use crate::camera::Placed;
 use crate::export::{self, ExportConfig, ExportLayers, ExportProgress};
 use crate::gpu::GpuContext;
 use crate::history::SharedHistory;
+use crate::layers::Picture;
 use crate::openexr_writer::AtomicScanlineExrWriter;
 use crate::planet_file::PlanetFile;
 use crate::rivers::MeshCache;
@@ -35,7 +37,7 @@ use crate::weather::DEFAULT_WEATHER_RESOLUTION;
 /// Heights of the maps that Blender can ask for; the first is the quick one.
 pub const SIZES: [u32; 3] = [1024, 2048, 4096];
 /// Raised when an add-on for the former version cannot talk to the app.
-const PROTOCOL: u32 = 4;
+const PROTOCOL: u32 = 5;
 const FOLDER_PREFIX: &str = "planet-gen-live-";
 const LONGEST_LINE: u64 = 4096;
 /// New maps are made once a setting has not moved in Blender for this long.
@@ -74,6 +76,7 @@ struct Request {
     /// Steps to redo in the app, or to undo if negative.
     history: Option<i32>,
     camera: Option<Camera>,
+    picture: Option<PictureRequest>,
 }
 
 /// The view that the app shows.
@@ -101,6 +104,57 @@ struct LinkedCamera {
     /// Unit vector to Blender's sun, which can be turned by hand, or stay behind
     /// when the planet is turned.
     sun: Option<[f32; 3]>,
+}
+
+/// Layers of one frame for Blender's compositor.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct PictureRequest {
+    frame: i32,
+    folder: PathBuf,
+    size: [u32; 2],
+    /// See [`Picture`], as for `sky`.
+    shift: [f32; 2],
+    camera: LinkedCamera,
+    sky: [[f32; 3]; 3],
+    radius: f32,
+}
+
+impl PictureRequest {
+    fn job(self) -> Result<PictureJob, String> {
+        let framed = self.camera.framed().ok_or("the camera shows nothing")?;
+        let numbers = self
+            .sky
+            .as_flattened()
+            .iter()
+            .chain(&self.shift)
+            .chain([&self.radius]);
+        if !numbers.copied().all(f32::is_finite) {
+            return Err("the camera shows nothing".to_owned());
+        }
+        Ok(PictureJob {
+            frame: self.frame,
+            folder: self.folder,
+            picture: Picture {
+                size: self.size,
+                shift: self.shift,
+                camera: Placed {
+                    half_width: self.camera.half[0],
+                    ..framed.camera
+                },
+                star: framed.star,
+                sky: self.sky,
+                radius: self.radius,
+            },
+        })
+    }
+}
+
+/// A frame that the app is to draw and write.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PictureJob {
+    pub frame: i32,
+    pub folder: PathBuf,
+    pub picture: Picture,
 }
 
 /// Blender's camera for the app's view, and the part of the square view that it
@@ -158,13 +212,28 @@ struct Edit {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Message<'a> {
-    Welcome { protocol: u32, app: &'a str },
+    Welcome {
+        protocol: u32,
+        app: &'a str,
+    },
     Controls(Controls),
     Settings(&'a Settings),
-    Working { step: &'a str },
+    Working {
+        step: &'a str,
+    },
     Maps(Maps<'a>),
     Light(Light<'a>),
-    Failed { reason: &'a str },
+    Failed {
+        reason: &'a str,
+    },
+    /// The layers of a frame are written, or why they are not.
+    Drawn(&'a Drawn),
+}
+
+#[derive(Debug, Serialize)]
+struct Drawn {
+    frame: i32,
+    error: Option<String>,
 }
 
 /// The controls that Blender offers.
@@ -263,6 +332,9 @@ struct State {
     edited_at: Option<Instant>,
     history: SharedHistory,
     camera: Option<Framed>,
+    /// Frames that the app has yet to draw, and the answers Blender has yet to get.
+    pictures: VecDeque<PictureJob>,
+    drawn: VecDeque<Drawn>,
     /// Counts the planets shown, so that a client knows which one it has.
     revision: u64,
     size: u32,
@@ -326,6 +398,17 @@ impl State {
             settings.edit = edit.number;
         }
         planet.map(|_| ())
+    }
+
+    fn draw(&mut self, request: PictureRequest) {
+        let frame = request.frame;
+        match request.job() {
+            Ok(job) => self.pictures.push_back(job),
+            Err(error) => self.drawn.push_back(Drawn {
+                frame,
+                error: Some(error),
+            }),
+        }
     }
 
     /// Goes `steps` forward in the app's history, or back if negative.
@@ -433,6 +516,8 @@ impl Bridge {
                 edited_at: None,
                 history,
                 camera: None,
+                pictures: VecDeque::new(),
+                drawn: VecDeque::new(),
                 revision: 0,
                 size: SIZES[0],
                 connected: false,
@@ -499,6 +584,19 @@ impl Bridge {
     /// Blender's camera, while the app's view is to follow it.
     pub fn camera(&self) -> Option<Framed> {
         self.shared.state().camera
+    }
+
+    /// The next frame to draw. Answer it with [`Self::picture_drawn`].
+    pub fn take_picture(&self) -> Option<PictureJob> {
+        self.shared.state().pictures.pop_front()
+    }
+
+    pub fn picture_drawn(&self, frame: i32, result: Result<(), String>) {
+        self.shared.state().drawn.push_back(Drawn {
+            frame,
+            error: result.err(),
+        });
+        self.shared.changed.notify_all();
     }
 
     /// While a setting moves in Blender: the time until it may count as let go.
@@ -660,7 +758,11 @@ fn serve(
     let folder = maker.folder.clone();
     let result = std::thread::scope(|scope| {
         scope.spawn(|| {
-            while let Ok(Some(request)) = read_request(&mut reader) {
+            while let Ok(Some(mut request)) = read_request(&mut reader) {
+                if let Some(picture) = request.picture.take() {
+                    shared.state().draw(picture);
+                    shared.repaint.request_repaint();
+                }
                 apply(&mut shared.state(), &request);
                 shared.changed.notify_all();
                 if request.edit.is_some() || request.history.is_some() || request.camera.is_some() {
@@ -670,6 +772,8 @@ fn serve(
             let mut state = shared.state();
             state.connected = false;
             state.camera = None;
+            state.pictures.clear();
+            state.drawn.clear();
             state.drop_work();
             shared.changed.notify_all();
             shared.repaint.request_repaint();
@@ -751,7 +855,7 @@ fn send_scene_while_connected(
     let mut pictures: Vec<PathBuf> = Vec::new();
     let mut made = 0;
     loop {
-        let (light, settings) = {
+        let (light, settings, drawn) = {
             let mut state = shared.state();
             loop {
                 if !state.connected || state.closed {
@@ -762,8 +866,9 @@ fn send_scene_while_connected(
                     .settings
                     .as_ref()
                     .filter(|settings| sent_settings.as_ref() != Some(settings));
-                if light.is_some() || settings.is_some() {
-                    break (light, settings.cloned());
+                if light.is_some() || settings.is_some() || !state.drawn.is_empty() {
+                    let settings = settings.cloned();
+                    break (light, settings, std::mem::take(&mut state.drawn));
                 }
                 state = shared
                     .changed
@@ -771,6 +876,9 @@ fn send_scene_while_connected(
                     .unwrap_or_else(PoisonError::into_inner);
             }
         };
+        for drawn in &drawn {
+            client.send(&Message::Drawn(drawn))?;
+        }
         if let Some(settings) = settings {
             client.send(&Message::Settings(&settings))?;
             sent_settings = Some(settings);

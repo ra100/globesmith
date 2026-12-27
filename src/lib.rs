@@ -18,6 +18,8 @@ pub mod gases;
 pub mod gpu;
 pub mod gullies;
 pub mod history;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod layers;
 pub mod mantle;
 pub mod noise;
 pub mod openexr_writer;

@@ -53,11 +53,7 @@ impl DetailView {
     pub fn new(uniforms: &PreviewUniforms, size: u32) -> Self {
         Self {
             rotation: uniforms.rotation,
-            camera: Camera {
-                distance: uniforms.camera_distance,
-                zoom: uniforms.zoom,
-                pan: [uniforms.pan_x, uniforms.pan_y],
-            },
+            camera: uniforms.camera(),
             size,
         }
     }
@@ -706,6 +702,7 @@ mod tests {
                 distance: 0.0,
                 zoom,
                 pan,
+                back: None,
             },
             size: 800,
         }

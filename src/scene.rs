@@ -511,6 +511,8 @@ pub fn preview_uniforms(
             0.0
         },
         star_glare: flag(file.lens_glare),
+        camera_back: [0.0; 3],
+        camera_scale: 0.0,
         high_layers: air_layers::from_derived(
             derived,
             air_layers::Haze {
@@ -555,6 +557,7 @@ pub fn look_through(
     uniforms.camera_distance = camera.distance;
     uniforms.zoom = camera.zoom;
     [uniforms.pan_x, uniforms.pan_y] = camera.pan;
+    uniforms.camera_back = camera.back.unwrap_or_default();
 }
 
 #[cfg(test)]

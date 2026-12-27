@@ -23,6 +23,12 @@ behaviour).
   in Blender is one step for the app's Undo.
 - The app can look through Blender's camera, or as the 3D viewport does, with the same
   perspective: App View in the add-on's panel. The app marks what the camera frames.
+- Final renders with Blender: the app draws the planet for every frame of a shot, at the
+  size of the render, as files that Blender's compositor stacks with its own picture:
+  sky, sun, what stands behind the planet, its air, the planet, and what stands in front.
+  Rendering needs only the files, so the app can be closed then.
+- Real Size in Blender's panel gives the planet its size in meters, with the scene's
+  origin in orbit, for shots that end on a ship.
 - Undo and Redo in Blender's panel also work while the app's window is minimized.
 - On Windows, the link no longer ends when Blender sends nothing for five seconds.
 

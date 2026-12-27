@@ -18,10 +18,11 @@ import time
 
 import bpy
 from bpy.app.handlers import persistent
+from mathutils import Vector
 
-from . import air, cloud_bridge, controls
+from . import air, cloud_bridge, controls, layers
 
-PROTOCOL = 4
+PROTOCOL = 5
 SIZES = (
     ("1024", "1K", "Quick maps, 2048 x 1024"),
     ("2048", "2K", "4096 x 2048"),
@@ -171,6 +172,7 @@ def disconnect(reason="Not connected"):
         _link.close()
         _link = None
         controls.withdraw()
+        layers.stop()
     _set_status(reason)
 
 
@@ -220,7 +222,11 @@ def _followed_camera(scene):
     camera = scene.camera
     if view == "OWN" or camera is None or camera.type != "CAMERA":
         return None
-    render = scene.render
+    return _scene_camera(scene)
+
+
+def _scene_camera(scene):
+    camera, render = scene.camera, scene.render
     projection = camera.calc_matrix_camera(
         bpy.context.evaluated_depsgraph_get(),
         x=render.resolution_x,
@@ -237,12 +243,16 @@ def _camera_message():
     found = _followed_camera(_scene()) if planet is not None else None
     if found is None:
         return "own"
-    turn, projection, parallel = found
     try:
-        to_planet = planet.matrix_world.inverted()
+        return {"linked": _seen_from(planet, *found)}
     except ValueError:
         # A planet scaled to nothing.
         return "own"
+
+
+def _seen_from(planet, turn, projection, parallel):
+    """A camera in the frame of the planet's maps."""
+    to_planet = planet.matrix_world.inverted()
     # In planet radii per unit of the scene.
     scale = to_planet.to_scale().x if parallel else 1.0
     turn = to_planet @ turn
@@ -256,7 +266,32 @@ def _camera_message():
     message = {name: [vector.x, vector.z, -vector.y] for name, vector in vectors.items()}
     message["half"] = [scale / projection[0][0], scale / projection[1][1]]
     message["parallel"] = parallel
-    return {"linked": message}
+    return message
+
+
+def _picture_message(scene, size):
+    """The scene's camera for the layers of the present frame."""
+    turn, projection, parallel = _scene_camera(scene)
+    # Where the lens shift puts the picture's middle, seen from the camera's axis.
+    column, sign = (3, -1.0) if parallel else (2, 1.0)
+    return {
+        "camera": _seen_from(bpy.data.objects[PLANET], turn, projection, parallel),
+        "shift": [
+            sign * projection[0][column] * size[0] / 2,
+            -sign * projection[1][column] * size[1] / 2,
+        ],
+        "radius": bpy.data.objects[PLANET].matrix_world.to_scale().x,
+        # The stars stay where they are in the scene.
+        "sky": [list(turn.col[axis].to_3d().normalized()) for axis in range(3)],
+    }
+
+
+def draw_layers(scene, animation):
+    """Lets the app draw the planet, the stars and the sun for the scene's camera.
+    Raises ValueError with a reason to show."""
+    if _link is None or PLANET not in bpy.data.objects:
+        raise ValueError("Connect to the Planet Gen app first")
+    layers.start(scene, animation)
 
 
 def poll():
@@ -264,7 +299,8 @@ def poll():
     if _link is None:
         return None
     try:
-        busy = _rendering()
+        rendering = _rendering()
+        busy = rendering or layers.is_running()
         if busy != _link.busy:
             _link.busy = busy
             _link.send({"busy": busy})
@@ -277,6 +313,11 @@ def poll():
         if camera != _link.camera and _link.welcome:
             _link.camera = camera
             _link.send({"camera": camera})
+        if not rendering:
+            picture = layers.take_message(_picture_message)
+            if picture is not None:
+                _link.send(picture)
+                _redraw()
         for message in _link.messages():
             _handle(message)
         if not _link.welcome and time.monotonic() - _link.since > GREETING_SECONDS:
@@ -296,7 +337,8 @@ def poll():
     except RuntimeError as error:
         # Blender could not read a map; the next change brings new ones.
         _set_status("Could not load the maps: {}".format(error))
-    return POLL_SECONDS if _link.camera == "own" else FOLLOWED_SECONDS
+    is_calm = _link.camera == "own" and not layers.is_running()
+    return POLL_SECONDS if is_calm else FOLLOWED_SECONDS
 
 
 def _handle(message):
@@ -316,6 +358,10 @@ def _handle(message):
         if message["settings"]["edit"] >= _link.edits and not controls.waiting():
             controls.receive(message["settings"])
             _redraw()
+    elif "drawn" in message:
+        result = layers.receive(message["drawn"])
+        if result is not None:
+            _set_status(result)
     elif "light" in message:
         _link.light = message["light"]
     elif "failed" in message:
@@ -512,14 +558,56 @@ def show(maps):
     # The user may have taken these out of the material.
     if SEA_NODE in nodes:
         nodes[SEA_NODE].inputs[1].default_value = maps["sea_level"]
-    if BUMP_NODE in nodes:
-        nodes[BUMP_NODE].inputs["Distance"].default_value = KM_PER_HEIGHT_UNIT / maps["radius_km"]
     planet = _object(PLANET, 1.0, material, collection)
+
+    if BUMP_NODE in nodes and not (material.node_tree.animation_data and material.node_tree.animation_data.drivers):
+        _scale_relief(nodes[BUMP_NODE].inputs["Distance"], planet)
+    planet["planetgen_relief"] = KM_PER_HEIGHT_UNIT / maps["radius_km"]
+    planet["planetgen_radius_km"] = maps["radius_km"]
 
     _show_clouds(folder, planet, collection, maps["clouds"])
     set_view(planet.get("planetgen_view", VIEWS[0][0]))
     # The settings travel in the file, so that this planet can be opened again.
     planet["planetgen_planet"] = json.dumps(maps["planet"])
+
+
+def _scale_relief(distance, planet):
+    """Keeps the height of the relief, a length in the scene, in step with the size
+    of the planet object."""
+    driver = distance.driver_add("default_value").driver
+    driver.type = "SCRIPTED"
+    for name, kind, target in (
+        ("relief", "SINGLE_PROP", {"id": planet, "data_path": '["planetgen_relief"]'}),
+        ("size", "TRANSFORMS", {"id": planet, "transform_type": "SCALE_X", "transform_space": "WORLD_SPACE"}),
+    ):
+        variable = driver.variables.new()
+        variable.name = name
+        variable.type = kind
+        for attribute, value in target.items():
+            setattr(variable.targets[0], attribute, value)
+    driver.expression = "relief*size"
+
+
+def set_real_size(scene, altitude_km):
+    """Gives the planet its real size, with the scene's origin `altitude_km` over
+    its ground. Blender's numbers are finest at the origin, so a ship belongs there.
+    Planet and sun turn together until the sun stands high over the origin."""
+    planet = bpy.data.objects[PLANET]
+    lamp = bpy.data.objects.get(air.SUN)
+    if lamp is not None:
+        sun = lamp.matrix_world.col[2].to_3d().normalized()
+        across = Vector((sun.x, sun.y, 0.0))
+        across = across.normalized() if across.length > 1.0e-3 else Vector((1.0, 0.0, 0.0))
+        turn = sun.rotation_difference(across + Vector((0.0, 0.0, 1.0)))
+        for obj in (planet, lamp):
+            obj.rotation_mode = "XYZ"
+            obj.rotation_euler = (turn @ obj.matrix_world.to_quaternion()).to_euler("XYZ")
+    units = 1000.0 / scene.unit_settings.scale_length
+    radius = planet["planetgen_radius_km"] * units
+    planet.scale = (radius, radius, radius)
+    planet.location = (0.0, 0.0, -radius - altitude_km * units)
+    if scene.camera is not None and scene.camera.type == "CAMERA":
+        scene.camera.data.clip_end = max(scene.camera.data.clip_end, 1000.0 * radius)
 
 
 @persistent

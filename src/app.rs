@@ -14,6 +14,8 @@ use crate::export::{self, ExportConfig, ExportHandle, ExportLayers, ExportProgre
 use crate::gases::{Composition, Gas};
 use crate::gpu::{GpuContext, PassTimer, SubmittedWork};
 use crate::history::{History, Rebuild, SharedHistory, rebuild_between, same_planet};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::layers::{Layers, StarSky};
 use crate::planet::{DerivedProperties, PlanetParams, SurfaceOverrides};
 use crate::planet_file::{self, PlanetFile};
 use crate::presets;
@@ -50,6 +52,27 @@ struct TerrainJob {
 struct ImageJob {
     path: std::path::PathBuf,
     png: Pending<Result<Vec<u8>, String>>,
+}
+
+/// Frames that the app draws for Blender, see `layers.rs`.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct LayerWork {
+    /// Waits for the planet, its terrain or the compiler.
+    job: Option<crate::bridge::PictureJob>,
+    /// The frame that is being written.
+    writing: Option<(i32, Pending<Result<(), String>>)>,
+    /// When the last frame was drawn, until the viewport is the app's own again.
+    last: Option<web_time::Instant>,
+    stars: Option<StarSky>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl LayerWork {
+    fn frame(&self) -> Option<i32> {
+        let waiting = self.job.as_ref().map(|job| job.frame);
+        waiting.or_else(|| self.writing.as_ref().map(|&(frame, _)| frame))
+    }
 }
 
 /// Name and contents of a file the user picked in the browser.
@@ -190,6 +213,8 @@ pub struct PlanetGenApp {
     /// Where rivers can run; the same for all planets with one seed.
     river_meshes: MeshCache,
     image_job: Option<ImageJob>,
+    #[cfg(not(target_arch = "wasm32"))]
+    layer_work: LayerWork,
     turntable: Option<Turntable>,
     turntable_frames: u32,
     turntable_size: u32,
@@ -428,6 +453,8 @@ impl PlanetGenApp {
             rivers_progress: Progress::default(),
             river_meshes,
             image_job: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            layer_work: LayerWork::default(),
             turntable: None,
             turntable_frames: 120,
             turntable_size: 1024,
@@ -937,6 +964,10 @@ impl PlanetGenApp {
     /// Draws the viewport when it is out of date: lighter while the user moves
     /// the view on a slow GPU, then again at full size once it has settled.
     fn draw_viewport(&mut self, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.draw_layers(ctx) {
+            return;
+        }
         if self.draft_view.is_timing() || self.terrain_detail.is_busy() {
             // Natively the work's completion only arrives through a poll. A
             // lost device reports through its own handler.
@@ -961,6 +992,127 @@ impl PlanetGenApp {
             ctx.request_repaint();
         }
         self.refine_terrain(ctx);
+    }
+
+    /// Draws the layers that Blender asks for. False if it wants none now.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn draw_layers(&mut self, ctx: &egui::Context) -> bool {
+        /// Blender takes a moment to move on to the next frame. The app's own
+        /// view would need other tiles of terrain in between.
+        const REST: std::time::Duration = std::time::Duration::from_secs(1);
+        const LOOK_AGAIN: std::time::Duration = std::time::Duration::from_millis(15);
+        let Some(bridge) = &self.bridge else {
+            return false;
+        };
+        let work = &mut self.layer_work;
+        if let Some((frame, written)) = &work.writing {
+            let Some(result) = written.take() else {
+                ctx.request_repaint_after(LOOK_AGAIN);
+                return true;
+            };
+            bridge.picture_drawn(*frame, result);
+            work.writing = None;
+        }
+        if work.job.is_none() {
+            work.job = bridge.take_picture();
+        }
+        if let Some(job) = work.job.take() {
+            work.last = Some(web_time::Instant::now());
+            match self.start_layers(ctx, &job) {
+                Ok(Some(written)) => self.layer_work.writing = Some((job.frame, written)),
+                Ok(None) => self.layer_work.job = Some(job),
+                Err(error) => {
+                    if let Some(bridge) = &self.bridge {
+                        bridge.picture_drawn(job.frame, Err(error));
+                    }
+                }
+            }
+            ctx.request_repaint_after(LOOK_AGAIN);
+            return true;
+        }
+        let resting = work.last.is_some_and(|last| last.elapsed() < REST);
+        if resting {
+            ctx.request_repaint_after(LOOK_AGAIN);
+        } else if work.last.take().is_some() {
+            self.needs_render = true;
+        }
+        resting
+    }
+
+    /// Draws a frame and writes it in the background. None while something that
+    /// it shows is still on its way.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_layers(
+        &mut self,
+        ctx: &egui::Context,
+        job: &crate::bridge::PictureJob,
+    ) -> Result<Option<Pending<Result<(), String>>>, String> {
+        /// Longest wait for terrain that the window can bear.
+        const MOMENT: std::time::Duration = std::time::Duration::from_millis(100);
+        let (frame, camera) = job.picture.frame()?;
+        if self.planet_is_building() {
+            return Ok(None);
+        }
+        self.sync_cloud_synthesis();
+        let file = self.collect_settings();
+        let mut uniforms = self.build_uniforms();
+        uniforms.view_mode = 0;
+        scene::look_through(&mut uniforms, &file, &camera, job.picture.star);
+        if !self.preview_renderer.compile_layers(&self.gpu, &uniforms) {
+            return Ok(None);
+        }
+        if uniforms.giant.envelope < 1.0 {
+            let view = DetailView::new(&uniforms, frame.side);
+            let started = web_time::Instant::now();
+            loop {
+                self.terrain_detail.update(&self.gpu, view);
+                if !self.terrain_detail.is_busy() {
+                    break;
+                }
+                if started.elapsed() > MOMENT {
+                    return Ok(None);
+                }
+                let _ = self.gpu.device.poll(wgpu::PollType::Wait {
+                    submission_index: None,
+                    timeout: None,
+                });
+            }
+        }
+        self.preview_renderer
+            .set_detail(self.terrain_detail.bindings());
+        let inputs = self
+            .preview_inputs_with(uniforms)
+            .ok_or("there is no terrain to show")?;
+        let device = self.gpu.device.clone();
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let [planet, air, sun] = self.preview_renderer.draw_layers(
+            &self.gpu,
+            &inputs.uniforms,
+            inputs.cubemap,
+            inputs.clouds,
+            inputs.weather,
+            frame,
+        );
+        let stars = self
+            .layer_work
+            .stars
+            .get_or_insert_with(|| StarSky::new(&self.gpu))
+            .draw(&self.gpu, &job.picture);
+        let out_of_memory = pollster::block_on(device.pop_error_scope());
+        let validation = pollster::block_on(device.pop_error_scope());
+        if let Some(error) = out_of_memory.or(validation) {
+            return Err(format!("GPU error: {error}"));
+        }
+        let layers = Layers {
+            planet,
+            air,
+            sun,
+            stars,
+            depth: job.picture.depth(),
+        };
+        let written = layers.write(Arc::clone(&self.gpu), job.folder.clone(), job.frame);
+        Ok(Some(Pending::compute(ctx, written)))
     }
 
     /// Requests fine terrain for the part in view, once the view is not a
@@ -2118,6 +2270,15 @@ impl PlanetGenApp {
             let edited = crate::history::in_viewport_of(edited, &now);
             self.restore_settings(&now, &edited);
         }
+    }
+
+    /// What the viewport says while it belongs to Blender.
+    fn blender_view(&self) -> Option<String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(frame) = self.layer_work.frame() {
+            return Some(format!("DRAWING FRAME {frame} FOR BLENDER"));
+        }
+        self.blender_frame().map(|_| "BLENDER'S CAMERA".to_owned())
     }
 
     /// Whether a setting is on the move in Blender. Looks again when it has rested.
@@ -3910,11 +4071,9 @@ if self.advanced_controls {                        widgets::instrument_row(
                 },
             );
         }
-        let view = if self.blender_frame().is_some() {
-            "BLENDER'S CAMERA".to_owned()
-        } else {
-            format!("ZOOM {:.0}%", self.zoom * 100.0)
-        };
+        let view = self
+            .blender_view()
+            .unwrap_or_else(|| format!("ZOOM {:.0}%", self.zoom * 100.0));
         widgets::hud_chip(
             ctx,
             egui::Id::new("hud_zoom"),

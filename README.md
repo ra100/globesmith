@@ -91,6 +91,7 @@ Tests: `cargo test --lib`. Releases are built by `.github/workflows/release.yml`
 - **Selective texture export** — albedo, AO, roughness, cloud density and height, height, emission, water mask, and normals at 2K, 4K, 8K, or 16K, into a folder you choose (remembered between sessions)
 - **Smooth AO** — `ao.png` is a broad, hill-scale occlusion field without pixel speckle; it can optionally be baked into the albedo
 - **Live link to Blender** — the planet in your Blender scene follows every change you make in the app, and lights it with its star, air and reflections; its settings are in Blender's sidebar too, and the app can look through Blender's camera
+- **Final renders with Blender** — the app draws the planet, its air and its sun for every frame of an animation, and Blender's compositor puts your ship in front of them and your moon behind
 - **Blender add-on** — one-click import of exported textures with an auto-wired Principled BSDF, plus a cloud bridge that adds billow detail to the exported clouds at render time
 
 ## Planet Types
@@ -280,7 +281,7 @@ Download `planet-gen-blender-*.zip` from the [Releases page](https://github.com/
 
 1. **Blender 4.2 or newer:** Edit > Preferences > Get Extensions > ⌄ menu > Install from Disk, and pick the zip. **Blender 4.1:** use `planet-gen-blender-*-legacy.zip` under Edit > Preferences > Add-ons > Install.
 2. Enable "Planet Gen Importer" if it is not enabled already.
-3. **Live planet:** with the app running on the same computer, open the 3D Viewport sidebar (N panel) > Planet Gen tab and press **Connect**. The planet and its clouds appear and follow every change in the app, and Planet Settings below changes the planet from Blender. **App View** lets the app look through the scene's camera. Not in the browser version.
+3. **Live planet:** with the app running on the same computer, open the 3D Viewport sidebar (N panel) > Planet Gen tab and press **Connect**. The planet and its clouds appear and follow every change in the app, and Planet Settings below changes the planet from Blender. **App View** lets the app look through the scene's camera, and **Final Render** draws the planet for your shot. Not in the browser version.
 4. **Exported folder:** in the same tab, "Import Planet" then "Create Planet".
 5. For clouds of an exported folder, select a shell sphere and press "Drive Clouds"; "Aligned Surface" puts the albedo on the planet in the same frame.
 
@@ -289,7 +290,11 @@ Download `planet-gen-blender-*.zip` from the [Releases page](https://github.com/
 </p>
 
 <p align="center">
-  <img src="docs/images/blender-live.png" width="960" alt="The app on the left and Blender on the right, both showing the same planet; the app's Blender section says that Blender has this planet">
+  <img src="docs/images/blender-live.png" width="960" alt="The app on the left and Blender on the right, the app draws the planet for the camera that looks at a ship in Blender">
+</p>
+
+<p align="center">
+  <img src="docs/images/blender-long-shot.jpg" width="960" alt="Four frames of one shot: a small planet, the planet filling the picture, a ship in low orbit, and the ship from close by">
 </p>
 
 From a source checkout, zip the folder yourself: `cd blender_addon && zip -r ../planet_gen_blender.zip .`
@@ -363,6 +368,7 @@ src/
   preview.rs            -- Preview renderer, uniforms, GPU field bindings
   settings.rs           -- The planet's settings, one list for the app's panel and Blender's
   bridge.rs             -- Live link to Blender: sends new maps after every change
+  layers.rs             -- Planet, air, sun and stars as separate frames for Blender
   export.rs             -- Tiled equirectangular export with selective layers
   export_staging.rs     -- Memory-mapped staging for large exports
   openexr_writer.rs     -- Native OpenEXR writer (C++ bridge)
@@ -404,7 +410,7 @@ See [Plans.md](Plans.md) for the full implementation plan.
 - [x] Phase 20: Giant planets, icy worlds, and rings
 - [ ] Phase 21: Browser version (check on real GPUs left)
 - [ ] Phase 22: Quick improvements
-- [ ] Phase 29: Live link to Blender (render layers and animations to come)
+- [x] Phase 29: Live link to Blender
 
 ## Troubleshooting
 

@@ -96,6 +96,10 @@ struct Uniforms {
     star_blue: f32,
     air_refraction: f32,   // angle by which the air bends a ray that grazes the ground
     star_glare: f32,       // light that the lens scatters around the star, 0 = none
+    camera_back_x: f32,    // unit vector opposite to where the camera points
+    camera_back_y: f32,
+    camera_back_z: f32,
+    camera_scale: f32,     // angle that one unit of the picture spans at the camera's axis
     high_layers: array<AirLayer, 4>,
 }
 
@@ -132,6 +136,9 @@ const WITH_HAZE: bool = true;
 const WITH_RINGS: bool = true;
 const WITH_AURORA: bool = true;
 const WITH_HIGH_LAYERS: bool = true;
+// Whether the planet, its air and the sun go to pictures of their own
+// (`fs_layers`).
+const LAYERS: bool = false;
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var height_tex: texture_cube<f32>;
@@ -532,17 +539,13 @@ fn turned_axes(toward: vec3<f32>) -> mat3x3<f32> {
     );
 }
 
-// Where the picture's middle points, and the camera's axes there: right, down
-// and back.
+// The camera's axes: right, down and back. `Camera` in camera.rs aims it.
 fn camera_axes() -> mat3x3<f32> {
-    let aim = -vec2<f32>(uniforms.pan_x, uniforms.pan_y) / uniforms.zoom * planet_edge_tangent();
-    return turned_axes(normalize(vec3<f32>(-aim, 1.0)));
+    return turned_axes(vec3<f32>(uniforms.camera_back_x, uniforms.camera_back_y, uniforms.camera_back_z));
 }
 
 fn camera_scale() -> f32 {
-    let tangent = planet_edge_tangent();
-    let aim = vec2<f32>(uniforms.pan_x, uniforms.pan_y) / uniforms.zoom * tangent;
-    return tangent / sqrt(1.0 + dot(aim, aim));
+    return uniforms.camera_scale;
 }
 
 // Aims the frame at the pixel at `uv` and returns its ray.
@@ -1417,6 +1420,11 @@ var<private> faintest_light: f32 = 0.01;
 // Share of the light from behind the planet that air, clouds, haze and high
 // layers let through along the pixel's ray.
 var<private> past_everything: vec3<f32> = vec3<f32>(1.0);
+
+// For `fs_layers`: the share of the light behind the planet that the whole pixel
+// lets through, and the sun without what the air does to it.
+var<private> layer_passed: vec3<f32> = vec3<f32>(1.0);
+var<private> layer_sun: vec3<f32>;
 
 // Composite from the background toward the camera. The cloud interval includes
 // its own air; integrate only the remaining atmosphere outside that interval.
@@ -2331,6 +2339,10 @@ fn star_disk(away: f32, pixel: f32, pixel_away: f32, above: f32) -> StarDisk {
 // sliver of it would fill the pixel: its edge is smooth only when the two mix
 // after the curve.
 fn tone_with_star(color: vec3<f32>, disk: StarDisk) -> vec3<f32> {
+    if (LAYERS) {
+        layer_sun = disk.light * disk.cover;
+        return color;
+    }
     let toned = color / (color + vec3<f32>(1.0));
     if (disk.cover <= 0.0) { return toned; }
     // The curve would turn even a red disk white. Its brightest channel stops
@@ -2729,6 +2741,10 @@ fn shade_planet(in: VertexOutput) -> vec4<f32> {
     if (r2 < 1.0 && ring.depth < sqrt(1.0 - r2)) {
         return body;
     }
+    if (LAYERS) {
+        layer_passed *= 1.0 - ring.alpha;
+        return vec4<f32>(body.rgb * (1.0 - ring.alpha) + ring.color, body.a);
+    }
     // Over the tonemapped body, as the starfield and atmosphere are.
     let ring_tm = ring.color / (ring.color + vec3<f32>(1.0));
     return vec4<f32>(body.rgb * (1.0 - ring.alpha) + ring_tm, body.a);
@@ -2796,9 +2812,10 @@ fn shade_body(in: VertexOutput) -> vec4<f32> {
     let above_edge = smooth_step(-0.35, 1.0, (sqrt(r2) - 1.0) / pixel_width);
     let disk = star_disk(star_away, sky_pixel, star_away_pixel, above_edge);
     if (disk.cover > 0.0) { faintest_light = 1.0e-7; }
-    let stars = starfield(eye.picture);
+    var stars = vec3<f32>(0.0);
+    if (!LAYERS) { stars = starfield(eye.picture); }
     var glare = vec3<f32>(0.0);
-    if (VIEW == 0u) { glare = star_glare(eye.picture); }
+    if (VIEW == 0u && !LAYERS) { glare = star_glare(eye.picture); }
     if (r2 > outer_r * outer_r || eye.camera_z <= 0.0) {
         return vec4<f32>(tone_with_star(stars + glare, disk), 1.0);
     }
@@ -2830,6 +2847,7 @@ fn shade_body(in: VertexOutput) -> vec4<f32> {
     if (VIEW == 0u) {
         let rays = select(1u, EDGE_RAYS, at_edge);
         color = vec3<f32>(0.0);
+        var passed = vec3<f32>(0.0);
         for (var i = 0u; i < rays; i++) {
             // Across the edge, where the picture changes.
             let shift = ((f32(i) + 0.5) / f32(rays) - 0.5) * width;
@@ -2840,8 +2858,10 @@ fn shade_body(in: VertexOutput) -> vec4<f32> {
             past_everything = vec3<f32>(1.0);
             color += composite_volumes(select(stars, surface, hit), ray, select(-1.0, sqrt(max(1.0 - ray2, 0.0)), hit),
                 cloud_radius, sun_dir, angular_pixel_footprint, eye.camera_z);
+            if (LAYERS && !hit) { passed += past_everything / f32(rays); }
         }
         color /= f32(rays);
+        let past_volumes = past_everything;
         if (WITH_HAZE) {
             color = composite_haze(color, ndc, sun_dir, s_color);
         }
@@ -2852,6 +2872,9 @@ fn shade_body(in: VertexOutput) -> vec4<f32> {
             color += aurora_glow(ndc, sun_dir, pixel_width, eye.camera_z);
         }
         color += glare;
+        if (LAYERS) {
+            layer_passed = passed * past_everything / max(past_volumes, vec3<f32>(1.0e-6));
+        }
     }
 
     color = tone_with_star(color, disk);
@@ -2862,6 +2885,7 @@ fn shade_body(in: VertexOutput) -> vec4<f32> {
         let edge = select(0.01, min(0.01, 2.0 * pixel_width), uniforms.camera_distance > 0.0);
         let edge_aa = 1.0 - smooth_step(1.0 - edge, 1.0, sqrt(r2));
         color = mix(stars_tm, color, edge_aa);
+        if (LAYERS) { layer_passed = mix(vec3<f32>(1.0), layer_passed, edge_aa); }
     }
 
     return vec4<f32>(color, 1.0);
@@ -3459,4 +3483,45 @@ fn fs_main_display(in: VertexOutput) -> @location(0) vec4<f32> {
     let encoded = select(1.055 * pow(linear, vec3<f32>(1.0 / 2.4)) - 0.055,
         12.92 * linear, linear <= vec3<f32>(0.0031308));
     return vec4<f32>(encoded, color.a);
+}
+
+struct LayerPictures {
+    // Alpha is what the planet and all around it hide of the sky.
+    @location(0) planet: vec4<f32>,
+    // What they let through of each color, and in alpha the depth of the planet:
+    // the distance of its ground from the camera's plane, or of its middle where
+    // the ray passes it.
+    @location(1) air: vec4<f32>,
+    // Without the air in front of it.
+    @location(2) sun: vec4<f32>,
+}
+
+// Least distance of the air above a camera inside it, in planet radii.
+const SKY_DEPTH: f32 = 0.01;
+
+// Linear light, for `layers.rs`.
+@fragment
+fn fs_layers(in: VertexOutput) -> LayerPictures {
+    let color = max(shade_planet(in).rgb, vec3<f32>(0.0));
+    let passed = clamp(layer_passed, vec3<f32>(0.0), vec3<f32>(1.0));
+    let eye = look(in.uv);
+    let half_chord = sqrt(max(1.0 - dot(eye.ndc, eye.ndc), 0.0));
+    var depth = eye.camera_z - half_chord;
+    if (uniforms.camera_distance > 0.0) {
+        if (eye.camera_z <= 0.0 || half_chord == 0.0) {
+            // For a camera inside the air: a ship next to it is in front of
+            // that air, and a moon behind it.
+            depth = max(eye.camera_z, SKY_DEPTH);
+        }
+        // From along the ray to along the camera's axis.
+        let offset = (eye.picture + vec2<f32>(uniforms.pan_x, uniforms.pan_y) / uniforms.zoom) * eye.scale;
+        depth /= sqrt(1.0 + dot(offset, offset));
+    } else {
+        depth = -half_chord;
+    }
+    // The largest 16-bit float is 65504. The hue stays.
+    let brightest = max(max(layer_sun.r, layer_sun.g), layer_sun.b);
+    let sun = layer_sun * min(65000.0 / max(brightest, 1.0e-6), 1.0);
+    return LayerPictures(vec4<f32>(color, 1.0 - dot(passed, vec3<f32>(1.0 / 3.0))),
+        vec4<f32>(passed, depth), vec4<f32>(sun, 0.0));
 }
