@@ -64,3 +64,13 @@ clamped.
 | Who applies them | The link changes the planet itself and hands it to the app's window later | Maps and light come even while the window is hidden and does not run |
 | Pauses | New maps start 0.4 s after the last change; after 1 s the change is one undo step | Blender does not say when a drag ends |
 | Undo | The add-on has buttons for the app's history. The properties are not part of Blender's | Undoing something else in the scene would otherwise bring back an old planet |
+
+## Step 4: linked camera
+
+| Part | Choice | Why |
+|---|---|---|
+| Perspective | The camera from the [sun and camera plan](2026-12-26-005-feat-sun-and-camera-plan.md) already draws true perspective from any height. `camera::Placed` turns place, direction and lens into its distance, zoom, pan and turn | No change to the planet's shader, which is slow to compile and easy to slow down |
+| Planet settings | The link's camera only replaces the uniforms of the picture (`scene::look_through`) | The sun's sliders are relative to the app's view; following a camera there would move them, make undo steps and send a new sun back to Blender |
+| Star | Where the lamp stands in Blender | The lamp can be turned by hand, and stays behind when the planet object is turned |
+| Frame | The square viewport spans the longer side of Blender's picture and dims the rest | Works for every format without a new layout |
+| Which view | The scene's camera or the largest 3D viewport, 30 times a second while followed | The viewport is handy while setting up, the camera for the shot |

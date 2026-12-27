@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Planet Gen Importer",
     "author": "Planet Gen",
-    "version": (1, 4, 0),
+    "version": (1, 5, 0),
     "blender": (4, 1, 0),
     "location": "View3D > Sidebar > Planet Gen",
     "description": "Follow the planet in the running Planet Gen app, or import its exported textures",
@@ -363,6 +363,9 @@ class PLANETGEN_PT_panel(bpy.types.Panel):
             column = layout.column(align=True)
             column.label(text="Camera Sees")
             column.row(align=True).prop(scene, "planetgen_live_view", expand=True)
+            column = layout.column(align=True)
+            column.label(text="App View")
+            column.row(align=True).prop(scene, "planetgen_live_camera", expand=True)
         layout.operator("planetgen.star_sky", icon="WORLD")
 
 
@@ -446,6 +449,11 @@ def register():
         items=live.VIEWS,
         update=lambda scene, _context: live.set_view(scene.planetgen_live_view),
     )
+    bpy.types.Scene.planetgen_live_camera = EnumProperty(
+        name="App View",
+        description="Whose view the Planet Gen app shows",
+        items=live.APP_VIEWS,
+    )
     controls.register()
     live.register()
 
@@ -455,6 +463,7 @@ def unregister():
     controls.unregister()
     del bpy.types.Scene.planetgen_live_size
     del bpy.types.Scene.planetgen_live_view
+    del bpy.types.Scene.planetgen_live_camera
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
     del bpy.types.Scene.planetgen_dir

@@ -21,6 +21,8 @@ behaviour).
 - The live planet's settings are in Blender's sidebar: presets, seed and the sliders
   that shape its maps and light. A change on either side shows on the other, and a drag
   in Blender is one step for the app's Undo.
+- The app can look through Blender's camera, or as the 3D viewport does, with the same
+  perspective: App View in the add-on's panel. The app marks what the camera frames.
 
 ### Changed
 

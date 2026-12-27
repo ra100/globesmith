@@ -567,7 +567,7 @@ R's order of 2026-12-25: glaciers and fjords, then the composition of the atmosp
 | 25.1 | Lighter drawing while the view moves (`draft_view.rs`): half size on a GPU slower than 25 frames a second, full size once settled | `a_slow_gpu_draws_drafts_until_the_view_settles`, `a_fast_gpu_never_draws_drafts`; dragged and zoomed in the app | - | cc:完了 |
 | 25.2 | Sharp terrain on zoom (`terrain_detail.rs`): a cache of fine tiles over the coarse planet, only where visible | `preview_gpu_tiles_sharpen_a_closeup_across_a_cube_edge_and_keep_its_shape`, `the_atlas_holds_every_view_it_is_asked_for`; zoomed-out captures identical to the byte; Chrome compiles the shader | 25.1 | cc:完了 |
 | 25.4 | Frames are timed by the GPU's own clock (`gpu::PassTimer`), because the app notices a finished frame up to three screen refreshes late and took an RTX 4090 for a slow GPU; drafts that turn out quick bring full size back during the drag | `a_fast_gpu_never_draws_drafts` with the times measured on the 4090, `quick_drafts_bring_full_frames_back_during_the_drag`; dragged in the app on lavapipe | 25.1 | cc:完了 |
-| 25.3 | Perspective camera for animations, using the tile cache | - | 25.2 | cc:TODO |
+| 25.3 | Perspective camera for animations, using the tile cache | `camera::Placed` takes any camera above the air | 25.2 | cc:完了 |
 
 ## Phase 26: Speed
 
@@ -621,5 +621,5 @@ R (2026-12-26): no manual refresh in Blender, planet settings and camera from Bl
 | 29.1 | Live maps: the app sends small maps after every change (`bridge.rs`), the add-on puts them on a planet with clouds (`blender_addon/live.py`) | `preview_gpu_a_changed_planet_reaches_a_connected_client`; a preset clicked in the app shows in an open Cycles and EEVEE viewport | - | cc:完了 |
 | 29.2 | Light from the planet: a hidden low-resolution globe, an air shell colored by the app's sky tables, a sun lamp, a star map | `preview_gpu_the_star_moves_without_new_maps`; balls over the day side, the night side and the day-night line look right in Cycles | 29.1 | cc:完了 |
 | 29.3 | Planet settings in Blender's sidebar | `a_setting_changed_in_blender_reaches_the_app`; a slider dragged in Blender changes the planet in both and is one undo step | 29.1 | cc:完了 |
-| 29.4 | Linked camera, with true perspective in the app (25.3) | The app shows Blender's view of the planet | 29.1, 25.3 | cc:TODO |
+| 29.4 | Linked camera, with true perspective in the app (25.3) | `a_placed_camera_sees_the_same_ground`; the app and Blender show the same view from far away and from low orbit | 29.1, 25.3 | cc:完了 |
 | 29.5 | Final render in layers, and animations (26.3) | Planet, stars and sun come as separate layers | 29.4 | cc:TODO |
