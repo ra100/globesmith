@@ -247,5 +247,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         surface_color = mix(surface_color, gg_albedo(sphere_pos, prm, texel), params.giant_envelope);
     }
 
-    albedo[idx] = vec4<f32>(surface_color, 1.0);
+    // The brightest storms of giants come out a little above white.
+    albedo[idx] = vec4<f32>(clamp(surface_color, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }

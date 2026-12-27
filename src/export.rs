@@ -3831,7 +3831,9 @@ pub fn render_cloud_columns_equirect(
 
 fn quantize_unit(value: f32, max: u32) -> Result<u32, String> {
     if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-        return Err("quantized PNG source value must be finite and within [0, 1]".into());
+        return Err(format!(
+            "quantized PNG source value must be finite and within [0, 1], not {value}"
+        ));
     }
     Ok((value * max as f32).round() as u32)
 }
