@@ -90,7 +90,7 @@ Tests: `cargo test --lib`. Releases are built by `.github/workflows/release.yml`
 - **Turntable** — one full turn of the planet as numbered PNG frames that loop
 - **Selective texture export** — albedo, AO, roughness, cloud density and height, height, emission, water mask, and normals at 2K, 4K, 8K, or 16K, into a folder you choose (remembered between sessions)
 - **Smooth AO** — `ao.png` is a broad, hill-scale occlusion field without pixel speckle; it can optionally be baked into the albedo
-- **Live link to Blender** — the planet in your Blender scene follows every change you make in the app
+- **Live link to Blender** — the planet in your Blender scene follows every change you make in the app, and lights it with its star, air and reflections
 - **Blender add-on** — one-click import of exported textures with an auto-wired Principled BSDF, plus a cloud bridge that adds billow detail to the exported clouds at render time
 
 ## Planet Types
@@ -285,6 +285,10 @@ Download `planet-gen-blender-*.zip` from the [Releases page](https://github.com/
 5. For clouds of an exported folder, select a shell sphere and press "Drive Clouds"; "Aligned Surface" puts the albedo on the planet in the same frame.
 
 <p align="center">
+  <img src="docs/images/blender-light.png" width="960" alt="A chrome ball and a white ball in orbit, in Cycles: over the day side, at the edge of night, and with the planet cut out of the picture but still reflected">
+</p>
+
+<p align="center">
   <img src="docs/images/blender-live.png" width="960" alt="The app on the left and Blender on the right, both showing the same planet; the app's Blender section says that Blender has this planet">
 </p>
 
@@ -399,7 +403,7 @@ See [Plans.md](Plans.md) for the full implementation plan.
 - [x] Phase 20: Giant planets, icy worlds, and rings
 - [ ] Phase 21: Browser version (check on real GPUs left)
 - [ ] Phase 22: Quick improvements
-- [ ] Phase 29: Live link to Blender (maps done; light, settings and camera to come)
+- [ ] Phase 29: Live link to Blender (maps and light done; settings and camera to come)
 
 ## Troubleshooting
 

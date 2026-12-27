@@ -19,13 +19,18 @@ import time
 import bpy
 from bpy.app.handlers import persistent
 
-from . import cloud_bridge
+from . import air, cloud_bridge
 
-PROTOCOL = 1
+PROTOCOL = 2
 SIZES = (
     ("1024", "1K", "Quick maps, 2048 x 1024"),
     ("2048", "2K", "4096 x 2048"),
     ("4096", "4K", "8192 x 4096. Takes much longer after every change"),
+)
+VIEWS = (
+    ("SHOWN", "Planet", "The camera sees the planet"),
+    ("LIGHT", "Light", "The camera does not see the planet, only its light, reflections and shadow on other objects"),
+    ("CUTOUT", "Cut Out", "As Light, and the planet leaves a transparent hole where it hides other objects"),
 )
 IMAGE_PREFIX = "PlanetGen Live "
 # Added to the name of a map that was replaced.
@@ -33,6 +38,7 @@ SPENT = " (old)"
 COLLECTION = "Planet Gen Live"
 PLANET = "Planet Gen Planet"
 CLOUDS = "Planet Gen Clouds"
+CUTOUT = "Planet Gen Cutout"
 MATERIAL = "Planet Gen Live Surface"
 BUMP_NODE = "Planet Gen Relief"
 SEA_NODE = "Planet Gen Sea Level"
@@ -77,6 +83,7 @@ class Link:
         self.busy = False
         self.size = size
         self.maps = None
+        self.light = None
         self.send({"key": address["key"], "size": size})
 
     def send(self, message):
@@ -179,6 +186,10 @@ def poll():
             maps, _link.maps = _link.maps, None
             show(maps)
             _set_status("Up to date (took {:.1f} s)".format(maps["seconds"]))
+        # Sun and air go around the planet, so they wait for the first maps.
+        if _link.light is not None and not busy and PLANET in bpy.data.objects:
+            light, _link.light = _link.light, None
+            show_light(light)
     except (OSError, ValueError) as error:
         disconnect(str(error))
         return None
@@ -198,6 +209,8 @@ def _handle(message):
         _set_status("Updating: {}".format(message["working"]["step"]))
     elif "maps" in message:
         _link.maps = message["maps"]
+    elif "light" in message:
+        _link.light = message["light"]
     elif "failed" in message:
         _set_status("No new maps: {}".format(message["failed"]["reason"]))
 
@@ -331,6 +344,53 @@ def _show_clouds(folder, planet, collection, has_clouds):
         shell["planetgen_clouds"] = has_clouds
 
 
+def _collection():
+    collection = bpy.data.collections.get(COLLECTION)
+    if collection is None:
+        collection = bpy.data.collections.new(COLLECTION)
+        bpy.context.scene.collection.children.link(collection)
+    return collection
+
+
+def show_light(light):
+    """Puts the app's sun and air around the live planet."""
+
+    def swap(path):
+        name = IMAGE_PREFIX + "air.exr"
+        image = bpy.data.images.get(name)
+        # Turning the sun changes nothing here.
+        if image is not None and image.filepath == path:
+            return image
+        return _swap(path, name, "Non-Color")
+
+    planet = bpy.data.objects[PLANET]
+    air.show(light, planet, _collection(), swap, _sphere)
+    set_view(planet.get("planetgen_view", VIEWS[0][0]))
+
+
+def set_view(view):
+    """Shows the planet to the camera, or only its light, reflections and shadow."""
+    planet = bpy.data.objects.get(PLANET)
+    if planet is None:
+        return
+    planet["planetgen_view"] = view
+    for name in (PLANET, CLOUDS, air.AIR):
+        obj = bpy.data.objects.get(name)
+        if obj is not None:
+            obj.visible_camera = view == "SHOWN"
+    cutout = bpy.data.objects.get(CUTOUT)
+    if cutout is None and view == "CUTOUT":
+        # Only the camera sees this copy, as a hole in the picture.
+        cutout = bpy.data.objects.new(CUTOUT, planet.data)
+        _collection().objects.link(cutout)
+        cutout.parent = planet
+        cutout.is_holdout = True
+        for ray in ("diffuse", "glossy", "transmission", "volume_scatter", "shadow"):
+            setattr(cutout, "visible_" + ray, False)
+    if cutout is not None:
+        cutout.hide_viewport = cutout.hide_render = view != "CUTOUT"
+
+
 def show(maps):
     """Puts a set of maps on the live planet, which is made at first."""
     folder = maps["folder"]
@@ -338,12 +398,7 @@ def show(maps):
         filename: _swap(os.path.join(folder, filename), IMAGE_PREFIX + filename, colorspace)
         for filename, colorspace in SURFACE_MAPS
     }
-    scene = bpy.context.scene
-    collection = bpy.data.collections.get(COLLECTION)
-    if collection is None:
-        collection = bpy.data.collections.new(COLLECTION)
-        scene.collection.children.link(collection)
-
+    collection = _collection()
     material = bpy.data.materials.get(MATERIAL) or _surface_material(images)
     nodes = material.node_tree.nodes
     # The user may have taken these out of the material.
@@ -354,6 +409,7 @@ def show(maps):
     planet = _object(PLANET, 1.0, material, collection)
 
     _show_clouds(folder, planet, collection, maps["clouds"])
+    set_view(planet.get("planetgen_view", VIEWS[0][0]))
     # The settings travel in the file, so that this planet can be opened again.
     planet["planetgen_planet"] = json.dumps(maps["planet"])
 

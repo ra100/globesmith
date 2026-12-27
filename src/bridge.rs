@@ -19,8 +19,11 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::atmosphere::Table;
+use crate::atmosphere::shell::Shell;
 use crate::export::{self, ExportConfig, ExportLayers, ExportProgress};
 use crate::gpu::GpuContext;
+use crate::openexr_writer::AtomicScanlineExrWriter;
 use crate::planet_file::PlanetFile;
 use crate::rivers::MeshCache;
 use crate::scene;
@@ -29,7 +32,7 @@ use crate::weather::DEFAULT_WEATHER_RESOLUTION;
 /// Heights of the maps that Blender can ask for; the first is the quick one.
 pub const SIZES: [u32; 3] = [1024, 2048, 4096];
 /// Raised when an add-on for the former version cannot talk to the app.
-const PROTOCOL: u32 = 1;
+const PROTOCOL: u32 = 2;
 const FOLDER_PREFIX: &str = "planet-gen-live-";
 const LONGEST_LINE: u64 = 4096;
 const GREETING_TIMEOUT: Duration = Duration::from_secs(5);
@@ -69,6 +72,7 @@ enum Message<'a> {
     Welcome { protocol: u32, app: &'a str },
     Working { step: &'a str },
     Maps(Maps<'a>),
+    Light(Light<'a>),
     Failed { reason: &'a str },
 }
 
@@ -85,6 +89,32 @@ struct Maps<'a> {
     planet: &'a PlanetFile,
 }
 
+/// Sun and air, which follow the app at once, without new maps.
+#[derive(Debug, Serialize)]
+struct Light<'a> {
+    #[serde(flatten)]
+    sun: Sun,
+    air: Option<Air<'a>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+struct Sun {
+    /// Unit vector to the star, in the frame of the maps: y points to the top row.
+    direction: [f32; 3],
+    /// Linear sRGB, brightest channel 1.
+    color: [f32; 3],
+    /// Width of the disk in radians.
+    angle: f32,
+}
+
+/// The picture that `atmosphere::shell` describes.
+#[derive(Debug, Serialize)]
+struct Air<'a> {
+    file: &'a Path,
+    /// Of the shell, in planet radii.
+    height: f32,
+}
+
 /// Where Blender finds the app.
 #[derive(Debug, Serialize, Deserialize)]
 struct Address {
@@ -95,7 +125,11 @@ struct Address {
 }
 
 struct State {
+    /// The settings that the app shows.
+    shown: Option<PlanetFile>,
+    /// The planet of the maps, older than `shown` if that has the same maps.
     planet: Option<PlanetFile>,
+    light: Option<(Sun, Shell)>,
     /// Counts the planets shown, so that a client knows which one it has.
     revision: u64,
     size: u32,
@@ -175,7 +209,9 @@ impl Bridge {
         .map_err(|e| format!("{}: {e}", address.display()))?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
+                shown: None,
                 planet: None,
+                light: None,
                 revision: 0,
                 size: SIZES[0],
                 connected: false,
@@ -226,6 +262,15 @@ impl Bridge {
     /// Makes Blender follow `planet`. Cheap when its maps are the same.
     pub fn show(&self, planet: &PlanetFile) {
         let mut state = self.shared.state();
+        if state.shown.as_ref() == Some(planet) {
+            return;
+        }
+        state.shown = Some(planet.clone());
+        let light = Some(light(planet));
+        if state.light != light {
+            state.light = light;
+            self.shared.changed.notify_all();
+        }
         if state
             .planet
             .as_ref()
@@ -295,6 +340,19 @@ fn remove_leftovers(address: &Path) {
     }
 }
 
+/// Sun and air of the planet as the app shows it.
+fn light(planet: &PlanetFile) -> (Sun, Shell) {
+    let uniforms = scene::preview_uniforms(planet, &scene::derived(planet), None);
+    let [x, y, z] = scene::star_direction(planet);
+    let star = scene::planet_params(planet).star;
+    let sun = Sun {
+        direction: [x, -y, z],
+        color: star.color(),
+        angle: 2.0 * star.angular_radius(planet.star_distance_au),
+    };
+    (sun, Shell::from_uniforms(&uniforms))
+}
+
 /// Settings that change how the app draws a planet but none of its maps.
 fn same_maps(a: &PlanetFile, b: &PlanetFile) -> bool {
     /// Below this insolation (Earth is 1) no rock melts under the star (1350 K at
@@ -360,13 +418,15 @@ fn serve(
         state.blender_busy = false;
         apply(&mut state, &greeting);
     }
-    send(
-        &stream,
-        &Message::Welcome {
-            protocol: PROTOCOL,
-            app: env!("CARGO_PKG_VERSION"),
-        },
-    )?;
+    let client = Client {
+        stream: &stream,
+        turn: Mutex::new(()),
+    };
+    client.send(&Message::Welcome {
+        protocol: PROTOCOL,
+        app: env!("CARGO_PKG_VERSION"),
+    })?;
+    let folder = maker.folder.clone();
     let result = std::thread::scope(|scope| {
         scope.spawn(|| {
             while let Ok(Some(request)) = read_request(&mut reader) {
@@ -378,7 +438,12 @@ fn serve(
             state.drop_work();
             shared.changed.notify_all();
         });
-        let result = send_maps_while_connected(shared, maker, &stream);
+        scope.spawn(|| {
+            if let Err(error) = send_light_while_connected(shared, &folder, &client) {
+                log::warn!("no light for Blender: {error}");
+            }
+        });
+        let result = send_maps_while_connected(shared, maker, &client);
         // Ends the reading thread too.
         let _ = stream.shutdown(std::net::Shutdown::Both);
         result
@@ -402,10 +467,69 @@ fn apply(state: &mut State, request: &Request) {
     }
 }
 
+/// Sends sun and air whenever they change, also while maps are being made.
+fn send_light_while_connected(
+    shared: &Shared,
+    folder: &Path,
+    client: &Client<'_>,
+) -> Result<(), String> {
+    let mut sent: Option<(Sun, Shell)> = None;
+    // The pictures that Blender may be reading, the newest last.
+    let mut pictures: Vec<PathBuf> = Vec::new();
+    let mut made = 0;
+    loop {
+        let (sun, shell) = {
+            let mut state = shared.state();
+            loop {
+                if !state.connected || state.closed {
+                    return Ok(());
+                }
+                match state.light {
+                    Some(light) if sent != Some(light) => break light,
+                    _ => {}
+                }
+                state = shared
+                    .changed
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+        };
+        if shell.is_visible() && sent.is_none_or(|(_, former)| former != shell) {
+            made += 1;
+            let file = folder.join(format!("air-{made}.exr"));
+            write_picture(&file, &shell.picture())?;
+            pictures.push(file);
+            if pictures.len() > 2 {
+                let _ = std::fs::remove_file(pictures.remove(0));
+            }
+        }
+        sent = Some((sun, shell));
+        client.send(&Message::Light(Light {
+            sun,
+            air: pictures
+                .last()
+                .filter(|_| shell.is_visible())
+                .map(|file| Air {
+                    file,
+                    height: shell.height(),
+                }),
+        }))?;
+    }
+}
+
+fn write_picture(path: &Path, picture: &Table) -> Result<(), String> {
+    let [width, height] = picture.size;
+    let mut writer = AtomicScanlineExrWriter::create(path, width, height, &["R", "G", "B", "A"])?;
+    for row in picture.texels.chunks_exact(width as usize) {
+        writer.write_scanline(row.as_flattened())?;
+    }
+    writer.finish()
+}
+
 fn send_maps_while_connected(
     shared: &Shared,
     maker: &mut MapMaker,
-    stream: &TcpStream,
+    client: &Client<'_>,
 ) -> Result<(), String> {
     // Revision and size that Blender has, or that failed and need not be tried again.
     let mut done = None;
@@ -441,7 +565,7 @@ fn send_maps_while_connected(
         let result = maker.make(&planet, wanted.1, &cancel, |step| {
             shared.set_status(LinkStatus::Working(step.to_owned()));
             // A client that has left is noticed by the reading thread.
-            let _ = send(stream, &Message::Working { step });
+            let _ = client.send(&Message::Working { step });
         });
         if cancel.load(Ordering::Relaxed) {
             maker.old.extend(result.ok());
@@ -454,23 +578,20 @@ fn send_maps_while_connected(
                 let seconds = started.elapsed().as_secs_f32();
                 log::info!("maps for Blender, {} px high: {seconds:.2} s", wanted.1);
                 shared.set_status(LinkStatus::Current(wanted.1));
-                send(
-                    stream,
-                    &Message::Maps(Maps {
-                        folder: &folder,
-                        size: wanted.1,
-                        clouds: scene::has_clouds(&planet, &derived),
-                        seconds,
-                        sea_level: scene::terrain_sea_level(&derived, planet.water_loss),
-                        radius_km: derived.radius_km,
-                        planet: &planet,
-                    }),
-                )?;
+                client.send(&Message::Maps(Maps {
+                    folder: &folder,
+                    size: wanted.1,
+                    clouds: scene::has_clouds(&planet, &derived),
+                    seconds,
+                    sea_level: scene::terrain_sea_level(&derived, planet.water_loss),
+                    radius_km: derived.radius_km,
+                    planet: &planet,
+                }))?;
                 maker.old.extend(maker.sent.replace(folder));
             }
             Err(reason) => {
                 log::error!("no maps for Blender: {reason}");
-                send(stream, &Message::Failed { reason: &reason })?;
+                client.send(&Message::Failed { reason: &reason })?;
                 shared.set_status(LinkStatus::Failed(reason));
             }
         }
@@ -492,10 +613,21 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Result<Option<Request>, St
         .map_err(|e| format!("a message that is not understood: {e}"))
 }
 
-fn send(mut stream: &TcpStream, message: &Message<'_>) -> Result<(), String> {
-    let mut line = serde_json::to_vec(message).map_err(|e| e.to_string())?;
-    line.push(b'\n');
-    stream.write_all(&line).map_err(|e| e.to_string())
+/// The connection as the two sending threads share it.
+struct Client<'a> {
+    stream: &'a TcpStream,
+    /// Keeps their lines apart.
+    turn: Mutex<()>,
+}
+
+impl Client<'_> {
+    fn send(&self, message: &Message<'_>) -> Result<(), String> {
+        let mut line = serde_json::to_vec(message).map_err(|e| e.to_string())?;
+        line.push(b'\n');
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut stream = self.stream;
+        stream.write_all(&line).map_err(|e| e.to_string())
+    }
 }
 
 /// Exports the maps on a GPU device of its own.
@@ -663,9 +795,9 @@ fn write_address(path: &Path, address: &Address) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    struct Client(BufReader<TcpStream>);
+    struct Blender(BufReader<TcpStream>);
 
-    impl Client {
+    impl Blender {
         fn connect(bridge: &Bridge, key: Option<&str>) -> Self {
             let json = std::fs::read(&bridge.address).expect("an address");
             let address: Address = serde_json::from_slice(&json).expect("a valid address");
@@ -701,6 +833,44 @@ mod tests {
         }
     }
 
+    /// The storms of JUPITER are a little brighter than white.
+    #[test]
+    fn preview_gpu_the_maps_of_a_giant_arrive() {
+        let (bridge, folder) = bridge("giant");
+        bridge.show(&crate::presets::preset_file("JUPITER"));
+        assert_eq!(Blender::connect(&bridge, None).maps()["clouds"], false);
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn preview_gpu_the_star_moves_without_new_maps() {
+        let (bridge, folder) = bridge("light");
+        let mut planet = crate::presets::preset_file("EARTH");
+        bridge.show(&planet);
+        let mut client = Blender::connect(&bridge, None);
+        client.send(r#"{"busy":true}"#);
+        let mut light = || loop {
+            let mut message = client.next().expect("the app stays connected");
+            if let Some(light) = message.get_mut("light") {
+                return light.take();
+            }
+        };
+        let first = light();
+        let air = PathBuf::from(first["air"]["file"].as_str().expect("a path"));
+        assert!(air.exists() && first["air"]["height"].as_f64() > Some(0.0));
+        let revision = bridge.shared.state().revision;
+        planet.light_azimuth += 30.0;
+        bridge.show(&planet);
+        let second = light();
+        assert_ne!(second["direction"], first["direction"]);
+        assert_eq!(second["color"], first["color"]);
+        assert_eq!(bridge.shared.state().revision, revision);
+        drop(client);
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
     fn bridge(name: &str) -> (Bridge, PathBuf) {
         let folder = std::env::temp_dir().join(format!("bridge-{name}-{}", std::process::id()));
         let bridge = Bridge::start_in(&folder, &egui::Context::default(), MeshCache::default())
@@ -733,8 +903,8 @@ mod tests {
     #[test]
     fn only_a_client_with_the_key_is_let_in() {
         let (bridge, folder) = bridge("key");
-        assert_eq!(Client::connect(&bridge, Some("guess")).next(), None);
-        let welcome = Client::connect(&bridge, None).next().expect("a welcome");
+        assert_eq!(Blender::connect(&bridge, Some("guess")).next(), None);
+        let welcome = Blender::connect(&bridge, None).next().expect("a welcome");
         assert_eq!(welcome["welcome"]["protocol"], PROTOCOL);
         #[cfg(unix)]
         {
@@ -783,7 +953,7 @@ mod tests {
         let (bridge, folder) = bridge("maps");
         let mut planet = crate::presets::preset_file("MOON");
         bridge.show(&planet);
-        let mut client = Client::connect(&bridge, None);
+        let mut client = Blender::connect(&bridge, None);
         let first = client.maps();
         let path = PathBuf::from(first["folder"].as_str().expect("a path"));
         for map in ["albedo.png", "roughness.png", "height.exr", "emission.exr"] {

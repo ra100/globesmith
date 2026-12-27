@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Planet Gen Importer",
     "author": "Planet Gen",
-    "version": (1, 2, 0),
+    "version": (1, 3, 0),
     "blender": (4, 1, 0),
     "location": "View3D > Sidebar > Planet Gen",
     "description": "Follow the planet in the running Planet Gen app, or import its exported textures",
@@ -11,7 +11,7 @@ bl_info = {
 import bpy
 import os
 
-from . import cloud_bridge, live
+from . import air, cloud_bridge, live
 from bpy.props import StringProperty, EnumProperty
 from bpy_extras.io_utils import ImportHelper
 
@@ -326,6 +326,19 @@ class PLANETGEN_OT_disconnect(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class PLANETGEN_OT_star_sky(bpy.types.Operator):
+    """Use a sky of stars as this scene's world. The former world stays in the file"""
+    bl_idname = "planetgen.star_sky"
+    bl_label = "Star Sky"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        if context.scene.world is not None:
+            context.scene.world.use_fake_user = True
+        context.scene.world = air.star_world()
+        return {"FINISHED"}
+
+
 # ============ Panel ============
 
 class PLANETGEN_PT_panel(bpy.types.Panel):
@@ -347,6 +360,11 @@ class PLANETGEN_PT_panel(bpy.types.Panel):
         else:
             column.operator("planetgen.connect", icon="LINKED")
         layout.label(text=live.status())
+        if live.PLANET in bpy.data.objects:
+            column = layout.column(align=True)
+            column.label(text="Camera Sees")
+            column.row(align=True).prop(scene, "planetgen_live_view", expand=True)
+        layout.operator("planetgen.star_sky", icon="WORLD")
 
         layout.separator()
 
@@ -391,6 +409,7 @@ classes = (
     PLANETGEN_OT_aligned_surface,
     PLANETGEN_OT_connect,
     PLANETGEN_OT_disconnect,
+    PLANETGEN_OT_star_sky,
     PLANETGEN_PT_panel,
 )
 
@@ -410,12 +429,19 @@ def register():
         items=live.SIZES,
         update=lambda scene, _context: live.set_size(int(scene.planetgen_live_size)),
     )
+    bpy.types.Scene.planetgen_live_view = EnumProperty(
+        name="Camera Sees",
+        description="What the camera sees of the live planet",
+        items=live.VIEWS,
+        update=lambda scene, _context: live.set_view(scene.planetgen_live_view),
+    )
     live.register()
 
 
 def unregister():
     live.unregister()
     del bpy.types.Scene.planetgen_live_size
+    del bpy.types.Scene.planetgen_live_view
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
     del bpy.types.Scene.planetgen_dir
