@@ -1155,6 +1155,18 @@ mod tests {
     }
 
     #[test]
+    fn a_quiet_blender_stays_connected() {
+        let (bridge, folder) = bridge("quiet");
+        let mut client = Blender::connect(&bridge, None);
+        client.next_of("controls");
+        std::thread::sleep(GREETING_TIMEOUT + Duration::from_secs(1));
+        assert!(bridge.shared.state().connected);
+        drop(client);
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
     fn a_setting_changed_in_blender_reaches_the_app() {
         let (bridge, folder) = bridge("edit");
         let earth = crate::presets::preset_file("EARTH");
