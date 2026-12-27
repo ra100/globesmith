@@ -23,6 +23,7 @@ behaviour).
   in Blender is one step for the app's Undo.
 - The app can look through Blender's camera, or as the 3D viewport does, with the same
   perspective: App View in the add-on's panel. The app marks what the camera frames.
+- Undo and Redo in Blender's panel also work while the app's window is minimized.
 
 ### Changed
 

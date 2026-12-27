@@ -13,7 +13,7 @@ use crate::draft_view::{DraftView, Drawing};
 use crate::export::{self, ExportConfig, ExportHandle, ExportLayers, ExportProgress};
 use crate::gases::{Composition, Gas};
 use crate::gpu::{GpuContext, PassTimer, SubmittedWork};
-use crate::history::{History, Rebuild, rebuild_between, same_planet};
+use crate::history::{History, Rebuild, SharedHistory, rebuild_between, same_planet};
 use crate::planet::{DerivedProperties, PlanetParams, SurfaceOverrides};
 use crate::planet_file::{self, PlanetFile};
 use crate::presets;
@@ -261,7 +261,7 @@ pub struct PlanetGenApp {
     /// unsaved-changes marker compares against it.
     saved_settings: Option<PlanetFile>,
     /// Undo and redo steps since the current file was opened.
-    history: History,
+    history: SharedHistory,
     /// Window title last sent to the viewport, so it is only resent on change.
     window_title: String,
     /// Canvas rect captured during the current frame's CentralPanel layout;
@@ -320,9 +320,10 @@ impl PlanetGenApp {
         let terrain_detail = TerrainDetail::new(&gpu, terrain_compute.clone());
         let default_cloud_seed = params.seed.wrapping_add(1000);
         let river_meshes = MeshCache::default();
+        let history = SharedHistory::new(PlanetFile::default());
         Ok(Self {
             #[cfg(not(target_arch = "wasm32"))]
-            bridge: Bridge::start(&cc.egui_ctx, river_meshes.clone())
+            bridge: Bridge::start(&cc.egui_ctx, river_meshes.clone(), history.clone())
                 .inspect_err(|error| log::warn!("no live link to Blender: {error}"))
                 .ok(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -475,7 +476,7 @@ impl PlanetGenApp {
             gpu_device_lost: false,
             file_msg: None,
             saved_settings: None,
-            history: History::new(PlanetFile::default()),
+            history,
             window_title: String::new(),
             last_file_path: None,
             hud_rect: egui::Rect::NOTHING,
@@ -2068,14 +2069,16 @@ impl PlanetGenApp {
 
     fn undo(&mut self) {
         let now = self.collect_settings();
-        if let Some(file) = self.history.undo(&now) {
+        let file = self.history.lock().undo(&now);
+        if let Some(file) = file {
             self.restore_settings(&now, &file);
         }
     }
 
     fn redo(&mut self) {
         let now = self.collect_settings();
-        if let Some(file) = self.history.redo(&now) {
+        let file = self.history.lock().redo(&now);
+        if let Some(file) = file {
             self.restore_settings(&now, &file);
         }
     }
@@ -2109,19 +2112,11 @@ impl PlanetGenApp {
             self.blender_camera = camera;
             self.needs_render = true;
         }
-        let steps = bridge.take_history_steps();
         if let Some(edited) = bridge.take_edited() {
             let now = self.collect_settings();
             // The view may have been turned since Blender's settings were sent.
             let edited = crate::history::in_viewport_of(edited, &now);
             self.restore_settings(&now, &edited);
-        }
-        for _ in 0..steps.unsigned_abs() {
-            if steps < 0 {
-                self.undo();
-            } else {
-                self.redo();
-            }
         }
     }
 
@@ -2338,7 +2333,7 @@ impl PlanetGenApp {
                 // Compare against the app's own view of the file so fields it
                 // normalises on load do not read as edits.
                 let settings = self.collect_settings();
-                self.history = History::new(settings.clone());
+                *self.history.lock() = History::new(settings.clone());
                 self.saved_settings = Some(settings);
             }
             Err(e) => self.set_file_msg(false, format!("{} not loaded: {e}", path.display())),
@@ -2370,7 +2365,7 @@ impl PlanetGenApp {
         {
             Some(Ok(file)) => {
                 self.apply_settings(&file);
-                self.history = History::new(self.collect_settings());
+                *self.history.lock() = History::new(self.collect_settings());
             }
             Some(Err(e)) => self.set_file_msg(false, format!("planet link not opened: {e}")),
             None => {}
@@ -2510,10 +2505,14 @@ impl PlanetGenApp {
                     .on_hover_text(tip)
                     .clicked()
                 };
-                if step(ui, self.history.can_undo(), "UNDO", "Undo (Ctrl+Z)") {
+                let (can_undo, can_redo) = {
+                    let history = self.history.lock();
+                    (history.can_undo(), history.can_redo())
+                };
+                if step(ui, can_undo, "UNDO", "Undo (Ctrl+Z)") {
                     self.undo();
                 }
-                if step(ui, self.history.can_redo(), "REDO", "Redo (Ctrl+Shift+Z)") {
+                if step(ui, can_redo, "REDO", "Redo (Ctrl+Shift+Z)") {
                     self.redo();
                 }
                 if let Some(name) = self.last_file_path.as_ref().and_then(|p| p.file_name()) {
@@ -4269,11 +4268,14 @@ impl eframe::App for PlanetGenApp {
         let editing = mouse_busy || ctx.wants_keyboard_input();
         if !editing && !self.blender_is_editing(ctx) {
             let settings = self.collect_settings();
-            self.history.record(&settings);
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(bridge) = &self.bridge {
                 bridge.show(&settings);
+            } else {
+                self.history.lock().record(&settings);
             }
+            #[cfg(target_arch = "wasm32")]
+            self.history.lock().record(&settings);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(bridge) = &self.bridge {

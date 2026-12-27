@@ -4,6 +4,8 @@
 //! registering itself. The viewport (view mode, rotation, zoom, pan) is not a
 //! step: undoing a slider must not turn the planet back.
 
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
 use crate::planet_file::PlanetFile;
 use crate::scene;
 use crate::weather::transport_resolution;
@@ -169,6 +171,21 @@ impl History {
 
     fn present_in_viewport_of(&self, now: &PlanetFile) -> PlanetFile {
         in_viewport_of(self.present.clone(), now)
+    }
+}
+
+/// The app's history, which the link to Blender walks too while the window is
+/// hidden and the app stands still.
+#[derive(Debug, Clone)]
+pub struct SharedHistory(Arc<Mutex<History>>);
+
+impl SharedHistory {
+    pub fn new(present: PlanetFile) -> Self {
+        Self(Arc::new(Mutex::new(History::new(present))))
+    }
+
+    pub fn lock(&self) -> MutexGuard<'_, History> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
