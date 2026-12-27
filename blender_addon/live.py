@@ -333,6 +333,7 @@ def _show_clouds(folder, planet, collection, has_clouds):
         material = cloud_bridge.live_material(
             images[cloud_bridge.DENSITY_FILE], {"wind": images[cloud_bridge.DRIVER_FILES["wind"]]}
         )
+        air.light_clouds()
         if shell is None:
             shell = _object(CLOUDS, CLOUD_SHELL, material, collection)
             # Moving or turning the planet takes its clouds along.

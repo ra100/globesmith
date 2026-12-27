@@ -47,6 +47,10 @@ clouds, reflections, city lights and lava.
 - **Star Sky** gives the scene a world of stars. The camera and reflections see them,
   but they cast no light. An orthographic camera shows none.
 
+The app softens bright areas, Blender's Standard view does not: JUPITER and VENUS look
+closer to the app with Render Properties > Color Management > View Transform > AgX.
+The haze of VENUS has no streaks in Blender.
+
 The planet has a radius of 1, so a camera close to it needs a small Clip Start, such
 as 0.001.
 
@@ -116,6 +120,7 @@ rebuilds the node groups, so every material using them picks up the change.
 | Contrast | Depth scales by thickness^Contrast, so haze between the solver's ripples stays faint and their cores turn bright |
 | Diffusion | Two-stream reflectance `opacity = a tau / (1 + a tau)`: brightness keeps rising with thickness instead of clipping to flat white, so structure inside decks stays visible |
 | Relief | Bump from the visible cloud: sunlit and shaded sides on the solver's ripples and cells. Exaggerated for globe views and eased toward a cumulus' height (~2 km) as the camera closes in, so close-ups do not get dark-rimmed lumps |
+| Sun Facing | Live planet only: how far clouds turn to the sun, so that they stay bright and warm where it is low. 0 lights them like flat ground |
 | Longitude Offset | Turns the maps around the pole (in turns) if the surface is rotated |
 
 Billow octaves fade to their mean as their cells shrink below a few pixels
