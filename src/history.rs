@@ -97,6 +97,12 @@ fn copy_viewport(from: &PlanetFile, to: &mut PlanetFile) {
     to.camera_height = from.camera_height;
 }
 
+/// `file` seen as `view` is.
+pub fn in_viewport_of(mut file: PlanetFile, view: &PlanetFile) -> PlanetFile {
+    copy_viewport(view, &mut file);
+    file
+}
+
 /// True when `a` and `b` describe the same planet, whatever the viewport.
 pub fn same_planet(a: &PlanetFile, b: &PlanetFile) -> bool {
     let mut a = a.clone();
@@ -162,9 +168,7 @@ impl History {
     }
 
     fn present_in_viewport_of(&self, now: &PlanetFile) -> PlanetFile {
-        let mut file = self.present.clone();
-        copy_viewport(now, &mut file);
-        file
+        in_viewport_of(self.present.clone(), now)
     }
 }
 

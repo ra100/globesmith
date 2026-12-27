@@ -6,10 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::bridge::{Bridge, LinkStatus};
 use crate::camera;
 use crate::cloud_synthesis::{
-    CloudSynthesisGpu, DEFAULT_STORM_INTENSITY, MAX_TROPICAL_CYCLONES, StormObstacle,
-    storm_obstacle, weather_systems_with_storms,
+    CloudSynthesisGpu, DEFAULT_STORM_INTENSITY, StormObstacle, storm_obstacle,
+    weather_systems_with_storms,
 };
-use crate::continents;
 use crate::draft_view::{DraftView, Drawing};
 use crate::export::{self, ExportConfig, ExportHandle, ExportLayers, ExportProgress};
 use crate::gases::{Composition, Gas};
@@ -21,7 +20,8 @@ use crate::presets;
 use crate::preview::{Compiled, PreviewRenderer, PreviewUniforms};
 use crate::rivers::{MeshCache, RiverMap, RiverNetwork, Rivers, Winds};
 use crate::scene::{self, SunView};
-use crate::star::{self, Star};
+use crate::settings::{self, FARTHEST_AU, NEAREST_AU};
+use crate::star::Star;
 use crate::task::{Pacer, Pending, Progress};
 use crate::terrain_compute::{
     DynamicsTextures, TectonicTerrain, TerrainComputePipeline, TerrainGenerationParams,
@@ -1686,10 +1686,6 @@ use crate::ui::theme;
 use crate::ui::widgets::{self, Param};
 use eframe::egui::RichText;
 
-/// Distances from the star to choose from, in AU.
-const NEAREST_AU: f32 = 0.005;
-const FARTHEST_AU: f32 = 50.0;
-
 #[derive(Clone, Copy, PartialEq)]
 enum ViewGroup {
     Shaded,
@@ -2076,6 +2072,39 @@ impl PlanetGenApp {
                 self.needs_render = true;
             }
         }
+    }
+
+    /// Takes over what was changed, undone or redone in Blender.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn follow_blender(&mut self) {
+        let Some(bridge) = &self.bridge else {
+            return;
+        };
+        let steps = bridge.take_history_steps();
+        if let Some(edited) = bridge.take_edited() {
+            let now = self.collect_settings();
+            // The view may have been turned since Blender's settings were sent.
+            let edited = crate::history::in_viewport_of(edited, &now);
+            self.restore_settings(&now, &edited);
+        }
+        for _ in 0..steps.unsigned_abs() {
+            if steps < 0 {
+                self.undo();
+            } else {
+                self.redo();
+            }
+        }
+    }
+
+    /// Whether a setting is on the move in Blender. Looks again when it has rested.
+    fn blender_is_editing(&self, ctx: &egui::Context) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(left) = self.bridge.as_ref().and_then(Bridge::edit_pause_left) {
+            ctx.request_repaint_after(left);
+            return true;
+        }
+        let _ = ctx;
+        false
     }
 
     fn set_file_msg(&mut self, ok: bool, text: String) {
@@ -2625,76 +2654,16 @@ impl PlanetGenApp {
     fn tab_planet(&mut self, ui: &mut egui::Ui) {
         widgets::section_header(ui, "orbit & mass");
         let mut changed = false;
-        changed |= widgets::slider_row(
-            ui,
-            &mut self.params.star_distance_au,
-            NEAREST_AU..=FARTHEST_AU,
-            Param::new(
-                "Distance",
-                "Distance from star. Closer = hotter/smoother, farther = colder/rougher",
-                1.0,
-            )
-            .with(2, " AU")
-            .log_scale(),
-        );
+        changed |= settings::STAR_DISTANCE_AU.slider_row(ui, &mut self.params.star_distance_au);
         self.star_controls(ui, &mut changed);
-        changed |= widgets::slider_row(
-            ui,
-            &mut self.params.mass_earth,
-            0.01..=crate::planet::MAX_MASS_EARTH,
-            Param::new(
-                "Mass",
-                "Planet mass. Affects gravity, terrain relief, plate count. Above ~3 M⊕ a gas envelope takes over: ice giants (Uranus 14.5, Neptune 17), gas giants (Saturn 95, Jupiter 318)",
-                1.0,
-            )
-            .with(2, " M⊕")
-            .log_scale(),
-        );
+        changed |= settings::MASS_EARTH.slider_row(ui, &mut self.params.mass_earth);
         let auto = DerivedProperties::from_params(&self.params);
-        if widgets::override_row(
-            ui,
-            &mut self.surface.envelope,
-            auto.envelope,
-            0.0..=1.0,
-            Param::advanced(
-                "Envelope",
-                "Hydrogen-helium envelope. 0 = rocky surface, 1 = giant: banded cloud decks instead of terrain. AUTO follows the mass (most planets above ~1.6 R⊕ are not rocky)",
-                auto.envelope,
-            )
-            .with(2, ""),
-        ) {
+        if settings::ENVELOPE.override_row(ui, &mut self.surface.envelope, auto.envelope) {
             changed = true;
         }
-        changed |= widgets::slider_row(
-            ui,
-            &mut self.params.metallicity,
-            -1.0..=1.0,
-            Param::advanced(
-                "[Fe/H]",
-                "Stellar metallicity. Higher = rougher terrain",
-                0.0,
-            )
-            .with(2, ""),
-        );
-        changed |= widgets::slider_row(
-            ui,
-            &mut self.params.axial_tilt_deg,
-            0.0..=90.0,
-            Param::new(
-                "Axial tilt",
-                "Axial tilt. Shifts climate zones, affects terrain detail",
-                23.4,
-            )
-            .with(1, "°"),
-        );
-        changed |= widgets::slider_row(
-            ui,
-            &mut self.params.rotation_period_h,
-            1.0..=1000.0,
-            Param::new("Day length", "Rotation period", 24.0)
-                .with(1, " h")
-                .log_scale(),
-        );
+        changed |= settings::METALLICITY.slider_row(ui, &mut self.params.metallicity);
+        changed |= settings::AXIAL_TILT_DEG.slider_row(ui, &mut self.params.axial_tilt_deg);
+        changed |= settings::ROTATION_PERIOD_H.slider_row(ui, &mut self.params.rotation_period_h);
 
         widgets::section_header(ui, "seed");
         widgets::control_line(ui, |ui| {
@@ -2739,18 +2708,7 @@ impl PlanetGenApp {
     fn star_controls(&mut self, ui: &mut egui::Ui, changed: &mut bool) {
         let before = self.params.star;
         let light_before = self.params.sunlike_distance_au();
-        if widgets::slider_row(
-            ui,
-            &mut self.params.star.temperature_k,
-            star::COOLEST_K..=star::HOTTEST_K,
-            Param::new(
-                "Star",
-                "Surface temperature of the star: red dwarfs 3000 K, the Sun 5772 K, blue stars above 10 000 K. The planet's distance follows, so that it keeps its light",
-                star::SUN_TEMPERATURE_K,
-            )
-            .with(0, " K")
-            .log_scale(),
-        ) {
+        if settings::STAR_TEMPERATURE_K.slider_row(ui, &mut self.params.star.temperature_k) {
             let star = self.params.star;
             self.params.star_distance_au = star
                 .distance_with_light_of(before, self.params.star_distance_au)
@@ -2760,18 +2718,14 @@ impl PlanetGenApp {
             self.needs_render = true;
         }
         let star = self.params.star;
-        *changed |= widgets::override_row(
+        *changed |= settings::STAR_RADIUS.override_row(
             ui,
             &mut self.params.star.radius,
-            Star { radius: None, ..star }.radius(),
-            0.1..=100.0,
-            Param::advanced(
-                "Star size",
-                "Radius of the star in Suns. A larger star is brighter and warms the planet. AUTO: a normal star of this temperature",
-                1.0,
-            )
-            .with(2, " R☉")
-            .log_scale(),
+            Star {
+                radius: None,
+                ..star
+            }
+            .radius(),
         );
         let degrees = 2.0
             * star
@@ -2810,43 +2764,13 @@ impl PlanetGenApp {
         ui.add_enabled_ui(works.plates, |ui| self.continent_rows(ui));
 
         widgets::section_header(ui, "water & ice");
-        if widgets::slider_row(
-            ui,
-            &mut self.water_loss,
-            0.0..=1.0,
-            Param::new(
-                "Water loss",
-                "Sea level control. 0 = ocean world, 1 = no surface water",
-                0.5,
-            )
-            .with(2, ""),
-        ) {
+        if settings::WATER_LOSS.slider_row(ui, &mut self.water_loss) {
             self.needs_terrain = true;
         }
-        if widgets::slider_row(
-            ui,
-            &mut self.river_valleys,
-            0.0..=2.0,
-            Param::new(
-                "River valleys",
-                "How deep rivers and the gullies between them cut. 0 = none, 1 = Earth-like. Needs liquid water and rain",
-                1.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::RIVER_VALLEYS.slider_row(ui, &mut self.river_valleys) {
             self.needs_terrain = true;
         }
-        if widgets::slider_row(
-            ui,
-            &mut self.glaciers,
-            0.0..=2.0,
-            Param::new(
-                "Glaciers",
-                "How deep the ice of past ice ages cut. It leaves troughs, lakes and fjords. 0 = none, 1 = Earth-like. Needs a sea and cold land",
-                1.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::GLACIERS.slider_row(ui, &mut self.glaciers) {
             self.needs_terrain = true;
         }
         widgets::section_header(ui, "mountains & plates");
@@ -2858,77 +2782,29 @@ impl PlanetGenApp {
         widgets::advanced_header(ui, "surface history");
         let auto = DerivedProperties::from_params(&self.params);
         let mut history = false;
-        history |= widgets::override_row(
+        history |= settings::TECTONICS.override_row(
             ui,
             &mut self.surface.tectonics,
             auto.tectonics_factor,
-            0.0..=1.0,
-            Param::advanced(
-                "Plate activity",
-                "0 = stagnant lid: one-plate crust that keeps its craters, maria and volcanoes (Moon, Mars, Mercury). 1 = vigorous plate tectonics (Earth). AUTO derives it from mass",
-                auto.tectonics_factor,
-            )
-            .with(2, ""),
         );
-        history |= widgets::override_row(
+        history |= settings::CRATER_AGE.override_row(
             ui,
             &mut self.surface.crater_age_gyr,
             self.derived.crater_age_gyr,
-            0.0..=crate::planet::MAX_CRATER_AGE_GYR,
-            Param::advanced(
-                "Crater age",
-                "Age of the surface as recorded by impact craters. 4.4 Gyr = saturated highlands (Moon), 3.5 = Martian plains, 0 = no craters. AUTO follows the lid and mass",
-                self.derived.crater_age_gyr,
-            )
-            .with(1, " Gyr"),
         );
-        history |= widgets::override_row(
+        history |= settings::MARE.override_row(
             ui,
             &mut self.surface.mare_flooding,
             self.derived.mare_flooding,
-            0.0..=1.0,
-            Param::advanced(
-                "Maria",
-                "Dark volcanic plains flooding impact basins, concentrated on one hemisphere like the lunar nearside",
-                self.derived.mare_flooding,
-            )
-            .with(2, ""),
         );
-        history |= widgets::override_row(
+        history |= settings::VOLCANISM.override_row(
             ui,
             &mut self.surface.shield_volcanism,
             self.derived.shield_volcanism,
-            0.0..=1.0,
-            Param::advanced(
-                "Volcanoes",
-                "Volcanic rise with giant shield volcanoes and a rift canyon (Tharsis, Olympus Mons, Valles Marineris)",
-                self.derived.shield_volcanism,
-            )
-            .with(2, ""),
         );
-        history |= widgets::override_row(
-            ui,
-            &mut self.surface.ice_crust,
-            self.derived.ice_crust,
-            0.0..=1.0,
-            Param::advanced(
-                "Ice crust",
-                "Water-ice crust on dry, airless worlds beyond the frost line: bright young ice with reddish lineae and chaos (Europa), grooved bright terrain between dark cratered plains (Ganymede), dark lag on old ice (Callisto). Crater age sets which. AUTO follows the distance from the frost line",
-                self.derived.ice_crust,
-            )
-            .with(2, ""),
-        );
-        history |= widgets::slider_row(
-            ui,
-            &mut self.surface.dichotomy,
-            0.0..=1.0,
-            Param::advanced(
-                "Dichotomy",
-                "Hemispheric crustal dichotomy: smooth northern lowlands kilometres below cratered southern highlands (Mars = 1)",
-                0.0,
-            )
-            .with(2, ""),
-        );
+        history |=
+            settings::ICE.override_row(ui, &mut self.surface.ice_crust, self.derived.ice_crust);
+        history |= settings::DICHOTOMY.slider_row(ui, &mut self.surface.dichotomy);
         if history {
             self.update_derived();
             self.needs_terrain = true;
@@ -2960,44 +2836,15 @@ impl PlanetGenApp {
 
     /// How large the continents are and how many.
     fn continent_rows(&mut self, ui: &mut egui::Ui) {
-        if widgets::slider_row(
-            ui,
-            &mut self.continental_scale,
-            continents::SCALES,
-            Param::advanced(
-                "Continent scale",
-                "How much of the planet the continents cover together. 1 = like Earth, about a third",
-                1.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::CONTINENTAL_SCALE.slider_row(ui, &mut self.continental_scale) {
             self.needs_terrain = true;
         }
         let mut nc = self.num_continents as i32;
-        if widgets::int_row(
-            ui,
-            &mut nc,
-            1..=10,
-            Param::new(
-                "Continents",
-                "Number of separate continents. They cover the same area together, so more of them are smaller ones. With Geologic time they drift, collide and break up from there",
-                4.0,
-            ),
-        ) {
+        if settings::NUM_CONTINENTS.int_row(ui, &mut nc) {
             self.num_continents = nc as u32;
             self.needs_terrain = true;
         }
-        if widgets::slider_row(
-            ui,
-            &mut self.continent_size_variety,
-            0.0..=1.0,
-            Param::advanced(
-                "Size variety",
-                "How much the continents differ in size. 0 = all equal, 1 = one large and the others small",
-                0.35,
-            )
-            .with(2, ""),
-        ) {
+        if settings::CONTINENT_SIZE_VARIETY.slider_row(ui, &mut self.continent_size_variety) {
             self.needs_terrain = true;
         }
     }
@@ -3005,118 +2852,42 @@ impl PlanetGenApp {
     /// The plates and how they moved.
     fn plate_rows(&mut self, ui: &mut egui::Ui) {
         let mut plates = self.num_plates_override as i32;
-        if widgets::int_row(
-            ui,
-            &mut plates,
-            0..=30,
-            Param::advanced(
-                "Plates",
-                "Number of tectonic plates. 0 = auto from planet mass",
-                0.0,
-            ),
-        ) {
+        if settings::NUM_PLATES.int_row(ui, &mut plates) {
             self.num_plates_override = plates as u32;
             self.needs_terrain = true;
         }
-        if widgets::advanced_toggle_row(
-            ui,
-            &mut self.mantle_flow,
-            false,
-            "Mantle flow",
-            "Convection in the mantle shapes the plates: they part over rising hot rock and sink over cold rock, continents gather over the cold, and plumes leave chains of volcanoes. Shown in the PLATES view",
-        ) {
+        if settings::MANTLE_FLOW.toggle_row(ui, &mut self.mantle_flow) {
             self.needs_terrain = true;
         }
-        if widgets::slider_row(
-            ui,
-            &mut self.geologic_time_myr,
-            0.0..=crate::tectonic_history::MAX_GEOLOGIC_TIME_MYR,
-            Param::advanced(
-                "Geologic time",
-                "Simulate plate motion for this long: continents drift, collide into supercontinents and rift apart, leaving eroded mountain belts, volcanic arcs and rifts. 0 = present-day plates only",
-                0.0,
-            )
-            .with(0, " Myr"),
-        ) {
+        if settings::GEOLOGIC_TIME_MYR.slider_row(ui, &mut self.geologic_time_myr) {
             self.needs_terrain = true;
         }
     }
 
     /// Mountain ranges along the plates.
     fn mountain_rows(&mut self, ui: &mut egui::Ui) {
-        if widgets::slider_row(
-            ui,
-            &mut self.mountain_scale,
-            0.0..=3.0,
-            Param::new(
-                "Mountain height",
-                "Multiplier for tectonic mountain height. 0 = flat, 1 = default, 3 = extreme",
-                1.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::MOUNTAIN_SCALE.slider_row(ui, &mut self.mountain_scale) {
             self.needs_terrain = true;
         }
-        if widgets::slider_row(
-            ui,
-            &mut self.boundary_width,
-            0.03..=0.30,
-            Param::advanced(
-                "Range width",
-                "How wide mountain ranges spread from plate boundaries. Low = narrow ridges, high = broad highlands",
-                0.10,
-            )
-            .with(2, ""),
-        ) {
+        if settings::BOUNDARY_WIDTH.slider_row(ui, &mut self.boundary_width) {
             self.needs_terrain = true;
         }
     }
 
     /// How far the outlines of the plates wander.
     fn warp_row(&mut self, ui: &mut egui::Ui) {
-        if widgets::slider_row(
-            ui,
-            &mut self.warp_strength,
-            0.0..=3.0,
-            Param::advanced(
-                "Shape warp",
-                "How organic plate boundaries look. 0 = geometric, 1 = default, 3 = very irregular",
-                1.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::WARP_STRENGTH.slider_row(ui, &mut self.warp_strength) {
             self.needs_terrain = true;
         }
     }
 
     /// Fine relief and wear of the plates' crust.
     fn detail_rows(&mut self, ui: &mut egui::Ui) {
-        if widgets::slider_row(
-            ui,
-            &mut self.detail_scale,
-            0.0..=3.0,
-            Param::new(
-                "Detail",
-                "Fine terrain noise intensity. 0 = smooth, 1 = default, 3 = very rough",
-                1.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::DETAIL_SCALE.slider_row(ui, &mut self.detail_scale) {
             self.needs_terrain = true;
         }
 
-        if widgets::override_row(
-            ui,
-            &mut self.age_override,
-            self.derived.surface_age,
-            0.0..=1.0,
-            Param::advanced(
-                "Surface age",
-                "0 = young (sharp ridges, active volcanism), 1 = old (smooth peneplains). AUTO follows plate activity and mass",
-                self.derived.surface_age,
-            )
-            .with(2, ""),
-        ) {
+        if settings::AGE.override_row(ui, &mut self.age_override, self.derived.surface_age) {
             self.needs_terrain = true;
         }
     }
@@ -3192,66 +2963,25 @@ impl PlanetGenApp {
         widgets::section_header(ui, "atmosphere");
         let auto = DerivedProperties::from_params(&self.params);
         let mut air = false;
-        air |= widgets::override_row(
+        air |= settings::PRESSURE.override_row(
             ui,
             &mut self.surface.pressure_bar,
             auto.surface_pressure_bar,
-            0.00001..=crate::planet::MAX_PRESSURE_BAR,
-            Param::new(
-                "Pressure",
-                "Surface pressure. AUTO keeps what escape velocity and stellar flux allow (cosmic shoreline): Earth 1 bar, Mars 0.006, Moon none. Below 6 mbar water cannot stay liquid",
-                auto.surface_pressure_bar,
-            )
-            .with(4, " bar")
-            .log_scale(),
         );
         // A giant is hydrogen and helium whatever the setting.
         if self.derived.envelope < 0.5 && !widgets::leave_out(ui, self.surface.gases.is_some()) {
             air |= self.gas_controls(ui);
         }
-        air |= widgets::override_row(
-            ui,
-            &mut self.surface.dust,
-            self.derived.dust,
-            0.0..=1.0,
-            Param::advanced(
-                "Dust",
-                "Oxidized dust on the surface and in the air: bright ochre deposits and a butterscotch haze (Mars). AUTO lifts it in thin, dry air",
-                self.derived.dust,
-            )
-            .with(2, ""),
-        );
+        air |= settings::DUST.override_row(ui, &mut self.surface.dust, self.derived.dust);
         if air {
             self.update_derived();
             self.needs_terrain = true;
             self.invalidate_weather();
         }
-        if widgets::slider_row(
-            ui,
-            &mut self.haze,
-            0.0..=1.0,
-            Param::new(
-                "Haze",
-                "Global haze or cloud deck. 0 = clear, 0.3 = a veil over the ground, 1 = hides it (Venus, Titan). Exported textures show the ground without it",
-                0.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::HAZE.slider_row(ui, &mut self.haze) {
             self.needs_render = true;
         }
-        if self.haze > 0.0
-            && widgets::slider_row(
-                ui,
-                &mut self.haze_tint,
-                0.0..=1.0,
-                Param::new(
-                    "Haze color",
-                    "0 = cream sulphuric acid clouds (Venus), 1 = orange organic smog (Titan, early Earth)",
-                    0.0,
-                )
-                .with(2, ""),
-            )
-        {
+        if self.haze > 0.0 && settings::HAZE_TINT.slider_row(ui, &mut self.haze_tint) {
             self.needs_render = true;
         }
         if widgets::slider_row(
@@ -3267,46 +2997,16 @@ impl PlanetGenApp {
         ) {
             self.needs_render = true;
         }
-        if widgets::slider_row(
-            ui,
-            &mut self.climate_moisture,
-            0.0..=1.0,
-            Param::new(
-                "Atm. moisture",
-                "Atmospheric moisture. 0 = bone dry (desert world), 1 = full moisture. Independent of water loss.",
-                1.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::CLIMATE_MOISTURE.slider_row(ui, &mut self.climate_moisture) {
             self.needs_terrain = true;
             self.invalidate_weather();
         }
-        if widgets::slider_row(
-            ui,
-            &mut self.season,
-            0.0..=1.0,
-            Param::new(
-                "Season",
-                "0 = deep winter, 0.5 = equinox, 1 = deep summer. Affects vegetation color and ice extent",
-                0.5,
-            )
-            .with(2, ""),
-        ) {
+        if settings::SEASON.slider_row(ui, &mut self.season) {
             self.needs_terrain = true;
         }
 
         widgets::section_header(ui, "clouds");
-        if widgets::slider_row(
-            ui,
-            &mut self.cloud_coverage,
-            0.0..=1.0,
-            Param::new(
-                "Coverage",
-                "Cloud coverage fraction. 0 = clear sky, 1 = heavy overcast",
-                0.5,
-            )
-            .with(2, ""),
-        ) {
+        if settings::CLOUD_COVERAGE.slider_row(ui, &mut self.cloud_coverage) {
             self.invalidate_weather();
         }
         if widgets::slider_row(
@@ -3336,56 +3036,20 @@ impl PlanetGenApp {
             self.needs_render = true;
         }
         let grid = transport_resolution(self.cloud_synthesis);
-        if widgets::slider_row(
-            ui,
-            &mut self.cloud_synthesis,
-            0.0..=1.0,
-            Param::advanced(
-                "Structure",
-                "Weather systems and cloud regimes: 0 = raw weather field, 1 = cyclones with fronts, ITCZ clusters, stratocumulus decks, cumulus fields and cirrus. Applies to the preview and exported clouds",
-                1.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::CLOUD_SYNTHESIS.slider_row(ui, &mut self.cloud_synthesis) {
             self.needs_render = true;
             // The solver's own detail shows again below full Structure.
             if transport_resolution(self.cloud_synthesis) != grid {
                 self.invalidate_weather();
             }
         }
-        if widgets::slider_row(
-                    ui,
-                    &mut self.cloud_thin_lift,
-                    0.0..=1.0,
-                    Param::advanced(
-                        "Thin lift",
-                        "Raises faint, thin cloud (up to 3x) while thick decks stay as they are. Applies to the preview and exported cloud density; 0 = weather field as solved",
-                        0.0,
-                    )
-                    .with(2, ""),
-                ) {
-                    self.needs_render = true;
-                }
-        if widgets::slider_row(
-            ui,
-            &mut self.wind_scale,
-            0.0..=4.0,
-            Param::advanced(
-                "Wind strength",
-                "0 = calm, 1 = physical baseline, 2 = strong transport, 4 = extreme. Regenerates weather transport; with Structure on, also sets jet-stream streaking and how far cumulus are drawn into streets along the wind.",
-                1.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::CLOUD_THIN_LIFT.slider_row(ui, &mut self.cloud_thin_lift) {
+            self.needs_render = true;
+        }
+        if settings::WIND_SCALE.slider_row(ui, &mut self.wind_scale) {
             self.invalidate_weather();
         }
-        if widgets::advanced_toggle_row(
-            ui,
-            &mut self.show_wind_effects,
-            true,
-            "Wind transport",
-            "Enable weather transport and wind-organized uplift; continentality and surface moisture remain active when off",
-        ) {
+        if settings::SHOW_WIND_EFFECTS.toggle_row(ui, &mut self.show_wind_effects) {
             self.invalidate_weather();
         }
         widgets::control_line(ui, |ui| {
@@ -3404,45 +3068,16 @@ impl PlanetGenApp {
 
         widgets::section_header(ui, "storms");
         let mut storms = self.storm_count as i32;
-        if widgets::int_row(
-            ui,
-            &mut storms,
-            0..=MAX_TROPICAL_CYCLONES as i32,
-            Param::new(
-                "Storm count",
-                "Tropical cyclones (hurricanes, typhoons) over warm tropical ocean. They need a sea of 22 C or more in the tropics, some moisture and air below about 6 bar. On giants: how many ovals and spots, 2 = natural",
-                2.0,
-            ),
-        ) {
+        if settings::STORM_COUNT.int_row(ui, &mut storms) {
             self.storm_count = storms as u32;
             self.invalidate_weather();
         }
         if self.storm_count > 0 {
             self.storm_status(ui);
-            if widgets::slider_row(
-                ui,
-                &mut self.storm_size,
-                0.3..=3.0,
-                Param::advanced(
-                    "Storm size",
-                    "Size of the storms: 0.3 = compact, 1 = a large typhoon (~800 km radius on Earth), 3 = storms as wide as a continent. On giants: size of the ovals and spots",
-                    1.0,
-                )
-                .with(2, ""),
-            ) {
+            if settings::STORM_SIZE.slider_row(ui, &mut self.storm_size) {
                 self.invalidate_weather();
             }
-            if widgets::slider_row(
-                ui,
-                &mut self.storm_intensity,
-                0.0..=1.0,
-                Param::advanced(
-                    "Intensity",
-                    "Storm strength, shown with Structure on: 0 = tropical storms (curved bands round an exposed centre), 0.5 = dense overcast without an eye, 1 = major hurricanes with a clear eye. Storms vary around this value. On giants: how strongly the ovals and spots swirl and stand out",
-                    DEFAULT_STORM_INTENSITY,
-                )
-                .with(2, ""),
-            ) {
+            if settings::STORM_INTENSITY.slider_row(ui, &mut self.storm_intensity) {
                 self.needs_render = true;
             }
         }
@@ -3450,28 +3085,10 @@ impl PlanetGenApp {
 
     fn tab_look(&mut self, ui: &mut egui::Ui) {
         widgets::section_header(ui, "star & sun");
-        if widgets::angle_row(
-            ui,
-            &mut self.light_azimuth,
-            -180.0..=180.0,
-            Param::new(
-                "Sun azimuth",
-                "Horizontal angle of the sun",
-                planet_file::DEFAULT_LIGHT_AZIMUTH,
-            ),
-        ) {
+        if settings::LIGHT_AZIMUTH.angle_row(ui, &mut self.light_azimuth) {
             self.needs_render = true;
         }
-        if widgets::angle_row(
-            ui,
-            &mut self.light_elevation,
-            -90.0..=180.0,
-            Param::new(
-                "Sun elevation",
-                "Height of the sun: 0° = horizon, 90° = overhead, 180° = below",
-                planet_file::DEFAULT_LIGHT_ELEVATION,
-            ),
-        ) {
+        if settings::LIGHT_ELEVATION.angle_row(ui, &mut self.light_elevation) {
             self.needs_render = true;
         }
         if widgets::slider_row(
@@ -3561,17 +3178,7 @@ impl PlanetGenApp {
         ) {
             self.needs_render = true;
         }
-        if widgets::slider_row(
-            ui,
-            &mut self.night_lights,
-            0.0..=1.0,
-            Param::new(
-                "Development",
-                "Urbanization level: 0 = pristine wilderness, 1 = heavily developed. Grey cities by day, lights at night",
-                0.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::NIGHT_LIGHTS.slider_row(ui, &mut self.night_lights) {
             self.needs_render = true;
         }
         if self.night_lights > 0.0
@@ -3630,17 +3237,7 @@ impl PlanetGenApp {
         }
 
         widgets::section_header(ui, "tectonic glow");
-        if widgets::slider_row(
-            ui,
-            &mut self.lava_glow,
-            0.0..=1.0,
-            Param::new(
-                "Lava glow",
-                "Tectonic emission intensity along boundaries and young terrain",
-                0.0,
-            )
-            .with(2, ""),
-        ) {
+        if settings::LAVA_GLOW.slider_row(ui, &mut self.lava_glow) {
             self.needs_render = true;
         }
     }
@@ -4371,6 +3968,8 @@ impl eframe::App for PlanetGenApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.follow_blender();
         // Expire transient save/load feedback.
         if let Some((_, _, until)) = &self.file_msg {
             let left = until.saturating_duration_since(web_time::Instant::now());
@@ -4626,7 +4225,8 @@ impl eframe::App for PlanetGenApp {
         }
         self.poll_turntable(ctx);
         // A drag or typed edit becomes one undo step when it ends.
-        if !mouse_busy && !ctx.wants_keyboard_input() {
+        let editing = mouse_busy || ctx.wants_keyboard_input();
+        if !editing && !self.blender_is_editing(ctx) {
             let settings = self.collect_settings();
             self.history.record(&settings);
             #[cfg(not(target_arch = "wasm32"))]

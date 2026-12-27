@@ -29,6 +29,18 @@ Material Preview and Rendered viewports show the maps; Solid does not.
 - The settings of the planet are in the custom property `planetgen_planet` of
   `Planet Gen Planet`: the content of a planet file, which the app can load.
 
+### Planet settings
+
+**Planet Settings** in the sidebar has the app's presets, its seed and the settings that
+change the planet's maps or light. A change shows in the app at once, and a change in the
+app moves the sliders here.
+
+- **Advanced** shows all of them. **Auto** leaves a setting to the physics, as in the app.
+- Grey settings do nothing on this planet, such as continents on MARS.
+- The two arrows next to Presets undo and redo in the app, where a whole drag is one
+  step. Blender's own Undo does not change the planet.
+- Gas mix, rings, auroras and camera are only in the app.
+
 ### Light
 
 The planet lights your scene in Cycles, with light that bounces off its ground and

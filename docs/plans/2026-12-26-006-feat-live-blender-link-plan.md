@@ -53,3 +53,14 @@ covered either. EEVEE draws the shell roughly.
 
 JUPITER's albedo came out up to 1.0004, which stopped its export; the map is now
 clamped.
+
+## Step 3: settings in Blender
+
+| Part | Choice | Why |
+|---|---|---|
+| List | `settings.rs` holds label, range and tip of each setting. The app draws its rows from it and sends it to the add-on, which makes its properties from it | One place to add a setting; the add-on needs no new version for it |
+| Which | Those that change a map or the light in Blender (`every_control_changes_maps_or_light`) | A slider without a visible effect looks broken. Rings and auroras come with step 5, the gas mix needs a control of its own |
+| Loops | Changes are numbered, and the app sends the last number with its settings. Blender ignores settings older than its last change | An echo cannot pull a moving slider back |
+| Who applies them | The link changes the planet itself and hands it to the app's window later | Maps and light come even while the window is hidden and does not run |
+| Pauses | New maps start 0.4 s after the last change; after 1 s the change is one undo step | Blender does not say when a drag ends |
+| Undo | The add-on has buttons for the app's history. The properties are not part of Blender's | Undoing something else in the scene would otherwise bring back an old planet |

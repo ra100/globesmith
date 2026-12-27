@@ -18,6 +18,9 @@ behaviour).
   color and size of the app's star, an air shell with the color of the app's
   atmosphere, and a switch for what the camera sees: the planet, only its light and
   reflections, or a hole in its shape. A Star Sky button gives the scene a starry world.
+- The live planet's settings are in Blender's sidebar: presets, seed and the sliders
+  that shape its maps and light. A change on either side shows on the other, and a drag
+  in Blender is one step for the app's Undo.
 
 ### Changed
 

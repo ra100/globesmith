@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "planetgen"
-version = "1.3.0"
+version = "1.4.0"
 name = "Planet Gen Importer"
 tagline = "Follow or import planets from the Planet Gen app"
 maintainer = "ra100"
