@@ -27,14 +27,19 @@ use crate::openexr_writer::AtomicScanlineExrWriter;
 use crate::planet_file::PlanetFile;
 use crate::rivers::MeshCache;
 use crate::scene;
+use crate::settings::{self, Kind, Section};
 use crate::weather::DEFAULT_WEATHER_RESOLUTION;
 
 /// Heights of the maps that Blender can ask for; the first is the quick one.
 pub const SIZES: [u32; 3] = [1024, 2048, 4096];
 /// Raised when an add-on for the former version cannot talk to the app.
-const PROTOCOL: u32 = 2;
+const PROTOCOL: u32 = 3;
 const FOLDER_PREFIX: &str = "planet-gen-live-";
 const LONGEST_LINE: u64 = 4096;
+/// New maps are made once a setting has not moved in Blender for this long.
+const MAPS_PAUSE: Duration = Duration::from_millis(400);
+/// After this long it has been let go, and the change is one step to undo.
+const STEP_PAUSE: Duration = Duration::from_secs(1);
 const GREETING_TIMEOUT: Duration = Duration::from_secs(5);
 /// Messages are short, so one that does not fit in the socket's buffer for this
 /// long means that Blender has stopped reading.
@@ -63,6 +68,21 @@ struct Request {
     size: Option<u32>,
     /// Blender is rendering and wants the GPU to itself.
     busy: Option<bool>,
+    edit: Option<Edit>,
+    /// Steps to redo in the app, or to undo if negative.
+    history: Option<i32>,
+}
+
+/// Settings changed in Blender.
+#[derive(Debug, Deserialize)]
+struct Edit {
+    /// Comes back with the settings, so that Blender can tell those from before
+    /// its change from those after it.
+    number: u64,
+    /// Applied before `set`.
+    preset: Option<String>,
+    #[serde(default)]
+    set: serde_json::Map<String, serde_json::Value>,
 }
 
 /// A message to Blender.
@@ -70,10 +90,48 @@ struct Request {
 #[serde(rename_all = "snake_case")]
 enum Message<'a> {
     Welcome { protocol: u32, app: &'a str },
+    Controls(Controls),
+    Settings(&'a Settings),
     Working { step: &'a str },
     Maps(Maps<'a>),
     Light(Light<'a>),
     Failed { reason: &'a str },
+}
+
+/// The controls that Blender offers.
+#[derive(Debug, Serialize)]
+struct Controls {
+    presets: &'static [&'static str],
+    sections: Vec<ControlSection>,
+}
+
+#[derive(Debug, Serialize)]
+struct ControlSection {
+    title: &'static str,
+    controls: Vec<Control>,
+}
+
+#[derive(Debug, Serialize)]
+struct Control {
+    field: &'static str,
+    label: &'static str,
+    tip: &'static str,
+    unit: &'static str,
+    kind: Kind,
+    min: f32,
+    max: f32,
+    digits: usize,
+    advanced: bool,
+}
+
+/// Where the controls stand.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Settings {
+    /// The last change from Blender that is in here.
+    edit: u64,
+    values: serde_json::Map<String, serde_json::Value>,
+    automatic: std::collections::BTreeMap<&'static str, f32>,
+    without_effect: Vec<&'static str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -130,6 +188,12 @@ struct State {
     /// The planet of the maps, older than `shown` if that has the same maps.
     planet: Option<PlanetFile>,
     light: Option<(Sun, Shell)>,
+    settings: Option<Settings>,
+    /// The planet as Blender changed it, until the app has taken it over.
+    edited: Option<PlanetFile>,
+    edited_at: Option<Instant>,
+    /// Steps that Blender wants the app to redo, or to undo if negative.
+    history: i32,
     /// Counts the planets shown, so that a client knows which one it has.
     revision: u64,
     size: u32,
@@ -147,6 +211,57 @@ impl State {
     /// The maps being made are not wanted any more.
     fn drop_work(&self) {
         self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// Follows `planet`. Its maps are only made again if they change.
+    fn show(&mut self, planet: &PlanetFile) {
+        if self.shown.as_ref() == Some(planet) {
+            return;
+        }
+        self.shown = Some(planet.clone());
+        self.light = Some(light(planet));
+        self.settings = Some(Settings {
+            edit: self.settings.as_ref().map_or(0, |settings| settings.edit),
+            values: settings::values(planet),
+            automatic: settings::automatic(planet).into(),
+            without_effect: settings::without_effect(planet),
+        });
+        if !self
+            .planet
+            .as_ref()
+            .is_some_and(|shown| same_maps(shown, planet))
+        {
+            self.planet = Some(planet.clone());
+            self.revision += 1;
+            self.drop_work();
+        }
+    }
+
+    /// Changes the planet as Blender asks.
+    fn edit(&mut self, edit: &Edit) -> Result<(), String> {
+        let shown = self.shown.clone().ok_or("the app shows no planet yet")?;
+        let planet = edit
+            .preset
+            .as_ref()
+            .map_or(Ok(shown.clone()), |name| settings::preset(&shown, name))
+            .and_then(|planet| settings::changed(&planet, &edit.set));
+        if let Ok(planet) = &planet {
+            self.show(planet);
+            self.edited = Some(planet.clone());
+            self.edited_at = Some(Instant::now());
+        }
+        // A refused change counts as seen, so that Blender goes back to the settings.
+        if let Some(settings) = &mut self.settings {
+            settings.edit = edit.number;
+        }
+        planet.map(|_| ())
+    }
+
+    /// What is left of a pause of this length since the last change in Blender.
+    fn left_of(&self, pause: Duration) -> Option<Duration> {
+        pause
+            .checked_sub(self.edited_at?.elapsed())
+            .filter(|left| !left.is_zero())
     }
 }
 
@@ -212,6 +327,10 @@ impl Bridge {
                 shown: None,
                 planet: None,
                 light: None,
+                settings: None,
+                edited: None,
+                edited_at: None,
+                history: 0,
                 revision: 0,
                 size: SIZES[0],
                 connected: false,
@@ -262,26 +381,29 @@ impl Bridge {
     /// Makes Blender follow `planet`. Cheap when its maps are the same.
     pub fn show(&self, planet: &PlanetFile) {
         let mut state = self.shared.state();
-        if state.shown.as_ref() == Some(planet) {
-            return;
-        }
-        state.shown = Some(planet.clone());
-        let light = Some(light(planet));
-        if state.light != light {
-            state.light = light;
+        // A change from Blender that the app has not taken over yet is newer.
+        if state.edited.is_none() {
+            state.show(planet);
             self.shared.changed.notify_all();
         }
-        if state
-            .planet
-            .as_ref()
-            .is_some_and(|shown| same_maps(shown, planet))
-        {
-            return;
-        }
-        state.planet = Some(planet.clone());
-        state.revision += 1;
-        state.drop_work();
-        self.shared.changed.notify_all();
+    }
+
+    /// The planet as Blender changed it since the last call.
+    pub fn take_edited(&self) -> Option<PlanetFile> {
+        self.shared.state().edited.take()
+    }
+
+    /// Steps that Blender wants redone since the last call, or undone if negative.
+    pub fn take_history_steps(&self) -> i32 {
+        std::mem::take(&mut self.shared.state().history)
+    }
+
+    /// While a setting moves in Blender: the time until it may count as let go.
+    pub fn edit_pause_left(&self) -> Option<Duration> {
+        let state = self.shared.state();
+        // One that came while the app was busy is still to be taken over.
+        let waiting = state.edited.as_ref().map(|_| Duration::ZERO);
+        waiting.or_else(|| state.left_of(STEP_PAUSE))
     }
 
     /// Keeps the GPU free while the app needs all of it.
@@ -416,6 +538,10 @@ fn serve(
         let mut state = shared.state();
         state.connected = true;
         state.blender_busy = false;
+        // The next Blender counts its changes from the start.
+        if let Some(settings) = &mut state.settings {
+            settings.edit = 0;
+        }
         apply(&mut state, &greeting);
     }
     let client = Client {
@@ -432,6 +558,9 @@ fn serve(
             while let Ok(Some(request)) = read_request(&mut reader) {
                 apply(&mut shared.state(), &request);
                 shared.changed.notify_all();
+                if request.edit.is_some() || request.history.is_some() {
+                    shared.repaint.request_repaint();
+                }
             }
             let mut state = shared.state();
             state.connected = false;
@@ -439,8 +568,8 @@ fn serve(
             shared.changed.notify_all();
         });
         scope.spawn(|| {
-            if let Err(error) = send_light_while_connected(shared, &folder, &client) {
-                log::warn!("no light for Blender: {error}");
+            if let Err(error) = send_scene_while_connected(shared, &folder, &client) {
+                log::warn!("no light and settings for Blender: {error}");
             }
         });
         let result = send_maps_while_connected(shared, maker, &client);
@@ -465,34 +594,76 @@ fn apply(state: &mut State, request: &Request) {
             state.drop_work();
         }
     }
+    if let Some(edit) = &request.edit
+        && let Err(error) = state.edit(edit)
+    {
+        log::warn!("a change from Blender is left out: {error}");
+    }
+    state.history += request.history.unwrap_or(0);
 }
 
-/// Sends sun and air whenever they change, also while maps are being made.
-fn send_light_while_connected(
+fn controls() -> Controls {
+    let control = |setting: &settings::Setting| Control {
+        field: setting.field,
+        label: setting.param.label,
+        tip: setting.param.tip,
+        unit: setting.param.suffix.trim(),
+        kind: setting.kind,
+        min: setting.min,
+        max: setting.max,
+        digits: setting.param.digits,
+        advanced: setting.param.advanced,
+    };
+    let section = |section: &Section| ControlSection {
+        title: section.title,
+        controls: section.settings.iter().map(control).collect(),
+    };
+    Controls {
+        presets: &crate::presets::PRESETS,
+        sections: settings::SECTIONS.iter().map(section).collect(),
+    }
+}
+
+/// Sends settings, sun and air whenever they change, also while maps are being
+/// made.
+fn send_scene_while_connected(
     shared: &Shared,
     folder: &Path,
     client: &Client<'_>,
 ) -> Result<(), String> {
+    client.send(&Message::Controls(controls()))?;
     let mut sent: Option<(Sun, Shell)> = None;
+    let mut sent_settings: Option<Settings> = None;
     // The pictures that Blender may be reading, the newest last.
     let mut pictures: Vec<PathBuf> = Vec::new();
     let mut made = 0;
     loop {
-        let (sun, shell) = {
+        let (light, settings) = {
             let mut state = shared.state();
             loop {
                 if !state.connected || state.closed {
                     return Ok(());
                 }
-                match state.light {
-                    Some(light) if sent != Some(light) => break light,
-                    _ => {}
+                let light = state.light.filter(|light| sent != Some(*light));
+                let settings = state
+                    .settings
+                    .as_ref()
+                    .filter(|settings| sent_settings.as_ref() != Some(settings));
+                if light.is_some() || settings.is_some() {
+                    break (light, settings.cloned());
                 }
                 state = shared
                     .changed
                     .wait(state)
                     .unwrap_or_else(PoisonError::into_inner);
             }
+        };
+        if let Some(settings) = settings {
+            client.send(&Message::Settings(&settings))?;
+            sent_settings = Some(settings);
+        }
+        let Some((sun, shell)) = light else {
+            continue;
         };
         if shell.is_visible() && sent.is_none_or(|(_, former)| former != shell) {
             made += 1;
@@ -542,11 +713,13 @@ fn send_maps_while_connected(
                 }
                 let wanted = (state.revision, state.size);
                 let paused = state.app_busy || state.blender_busy;
+                let edit_pause = state.left_of(MAPS_PAUSE);
                 if done != Some(wanted) && paused {
                     drop(state);
                     shared.set_status(LinkStatus::Paused);
                     state = shared.state();
                 } else if done != Some(wanted)
+                    && edit_pause.is_none()
                     && let Some(planet) = state.planet.clone()
                 {
                     state.cancel = Arc::default();
@@ -556,7 +729,7 @@ fn send_maps_while_connected(
                 // the status was set.
                 let (next, _) = shared
                     .changed
-                    .wait_timeout(state, Duration::from_millis(500))
+                    .wait_timeout(state, edit_pause.unwrap_or(Duration::from_millis(500)))
                     .unwrap_or_else(PoisonError::into_inner);
                 state = next;
             }
@@ -822,14 +995,18 @@ mod tests {
             Some(serde_json::from_str(&line).expect("a line of JSON"))
         }
 
-        fn maps(&mut self) -> serde_json::Value {
+        fn next_of(&mut self, kind: &str) -> serde_json::Value {
             loop {
                 let mut message = self.next().expect("the app stays connected");
                 assert!(message.get("failed").is_none(), "{message}");
-                if let Some(maps) = message.get_mut("maps") {
-                    return maps.take();
+                if let Some(content) = message.get_mut(kind) {
+                    return content.take();
                 }
             }
+        }
+
+        fn maps(&mut self) -> serde_json::Value {
+            self.next_of("maps")
         }
     }
 
@@ -850,19 +1027,13 @@ mod tests {
         bridge.show(&planet);
         let mut client = Blender::connect(&bridge, None);
         client.send(r#"{"busy":true}"#);
-        let mut light = || loop {
-            let mut message = client.next().expect("the app stays connected");
-            if let Some(light) = message.get_mut("light") {
-                return light.take();
-            }
-        };
-        let first = light();
+        let first = client.next_of("light");
         let air = PathBuf::from(first["air"]["file"].as_str().expect("a path"));
         assert!(air.exists() && first["air"]["height"].as_f64() > Some(0.0));
         let revision = bridge.shared.state().revision;
         planet.light_azimuth += 30.0;
         bridge.show(&planet);
-        let second = light();
+        let second = client.next_of("light");
         assert_ne!(second["direction"], first["direction"]);
         assert_eq!(second["color"], first["color"]);
         assert_eq!(bridge.shared.state().revision, revision);
@@ -897,6 +1068,45 @@ mod tests {
         write_address(&second.address, &address).expect("an address file");
         let (_third, _) = bridge("leftovers");
         assert!(!left.exists());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_setting_changed_in_blender_reaches_the_app() {
+        let (bridge, folder) = bridge("edit");
+        let earth = crate::presets::preset_file("EARTH");
+        bridge.show(&earth);
+        let mut client = Blender::connect(&bridge, None);
+        client.send(r#"{"busy":true}"#);
+        let controls = client.next_of("controls");
+        assert_eq!(controls["presets"][0], "EARTH");
+        assert_eq!(client.next_of("settings")["edit"], 0);
+
+        client.send(r#"{"edit":{"number":1,"set":{"water_loss":0.25}}}"#);
+        let settings = client.next_of("settings");
+        assert_eq!(settings["edit"], 1);
+        assert_eq!(settings["values"]["water_loss"], 0.25);
+        // The app's former settings must not undo a change it has yet to see.
+        bridge.show(&earth);
+        assert!(bridge.edit_pause_left().is_some());
+        let edited = bridge.take_edited().expect("a change");
+        assert_eq!(edited.water_loss, 0.25);
+        assert_eq!(bridge.take_edited(), None);
+
+        // Blender hears that a change was refused, and the planet stays.
+        client.send(r#"{"edit":{"number":2,"set":{"water_loss":"dry"}}}"#);
+        let settings = client.next_of("settings");
+        assert_eq!(settings["edit"], 2);
+        assert_eq!(settings["values"]["water_loss"], 0.25);
+
+        client.send(r#"{"edit":{"number":3,"preset":"MARS"}}"#);
+        assert_eq!(client.next_of("settings")["values"]["dichotomy"], 1.0);
+        client.send(r#"{"history":-1}"#);
+        while bridge.take_history_steps() != -1 {
+            std::thread::yield_now();
+        }
+        drop(client);
+        drop(bridge);
         let _ = std::fs::remove_dir_all(folder);
     }
 
@@ -946,6 +1156,29 @@ mod tests {
         let mut turned = lava.clone();
         turned.light_azimuth += 1.0;
         assert!(!same_maps(&lava, &turned));
+    }
+
+    /// Blender only offers settings that change something there.
+    #[test]
+    fn every_control_changes_maps_or_light() {
+        let mut planet = crate::presets::preset_file("EARTH");
+        planet.haze = 0.5;
+        for setting in settings::SECTIONS
+            .iter()
+            .flat_map(|section| section.settings)
+        {
+            let value = match setting.kind {
+                Kind::Toggle => serde_json::json!(setting.param.default < 0.5),
+                _ => serde_json::json!(f64::from(setting.min) * 0.6 + f64::from(setting.max) * 0.4),
+            };
+            let changes = serde_json::Map::from_iter([(setting.field.to_owned(), value)]);
+            let changed = settings::changed(&planet, &changes).expect("valid");
+            assert!(
+                !same_maps(&planet, &changed) || light(&planet) != light(&changed),
+                "{}",
+                setting.field
+            );
+        }
     }
 
     #[test]

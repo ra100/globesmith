@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Planet Gen Importer",
     "author": "Planet Gen",
-    "version": (1, 3, 0),
+    "version": (1, 4, 0),
     "blender": (4, 1, 0),
     "location": "View3D > Sidebar > Planet Gen",
     "description": "Follow the planet in the running Planet Gen app, or import its exported textures",
@@ -11,7 +11,7 @@ bl_info = {
 import bpy
 import os
 
-from . import air, cloud_bridge, live
+from . import air, cloud_bridge, controls, live
 from bpy.props import StringProperty, EnumProperty
 from bpy_extras.io_utils import ImportHelper
 
@@ -342,7 +342,7 @@ class PLANETGEN_OT_star_sky(bpy.types.Operator):
 # ============ Panel ============
 
 class PLANETGEN_PT_panel(bpy.types.Panel):
-    bl_label = "Planet Gen"
+    bl_label = "Live Planet"
     bl_idname = "PLANETGEN_PT_panel"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
@@ -352,7 +352,6 @@ class PLANETGEN_PT_panel(bpy.types.Panel):
         layout = self.layout
         scene = context.scene
 
-        layout.label(text="Live", icon="LINKED")
         column = layout.column(align=True)
         column.row(align=True).prop(scene, "planetgen_live_size", expand=True)
         if live.is_connected():
@@ -366,7 +365,18 @@ class PLANETGEN_PT_panel(bpy.types.Panel):
             column.row(align=True).prop(scene, "planetgen_live_view", expand=True)
         layout.operator("planetgen.star_sky", icon="WORLD")
 
-        layout.separator()
+
+class PLANETGEN_PT_export(bpy.types.Panel):
+    bl_label = "Exported Planet"
+    bl_idname = "PLANETGEN_PT_export"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Planet Gen"
+    bl_order = 2
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
 
         # Import section
         layout.label(text="Import", icon="IMPORT")
@@ -411,6 +421,7 @@ classes = (
     PLANETGEN_OT_disconnect,
     PLANETGEN_OT_star_sky,
     PLANETGEN_PT_panel,
+    PLANETGEN_PT_export,
 )
 
 
@@ -435,11 +446,13 @@ def register():
         items=live.VIEWS,
         update=lambda scene, _context: live.set_view(scene.planetgen_live_view),
     )
+    controls.register()
     live.register()
 
 
 def unregister():
     live.unregister()
+    controls.unregister()
     del bpy.types.Scene.planetgen_live_size
     del bpy.types.Scene.planetgen_live_view
     for cls in reversed(classes):

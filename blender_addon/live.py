@@ -19,9 +19,9 @@ import time
 import bpy
 from bpy.app.handlers import persistent
 
-from . import air, cloud_bridge
+from . import air, cloud_bridge, controls
 
-PROTOCOL = 2
+PROTOCOL = 3
 SIZES = (
     ("1024", "1K", "Quick maps, 2048 x 1024"),
     ("2048", "2K", "4096 x 2048"),
@@ -84,6 +84,8 @@ class Link:
         self.size = size
         self.maps = None
         self.light = None
+        # Counts the changes of settings sent.
+        self.edits = 0
         self.send({"key": address["key"], "size": size})
 
     def send(self, message):
@@ -133,6 +135,10 @@ def _set_status(text):
     if text == _status:
         return
     _status = text
+    _redraw()
+
+
+def _redraw():
     for manager in bpy.data.window_managers:
         for window in manager.windows:
             for area in window.screen.areas:
@@ -155,6 +161,7 @@ def disconnect(reason="Not connected"):
     if _link is not None:
         _link.close()
         _link = None
+        controls.withdraw()
     _set_status(reason)
 
 
@@ -177,6 +184,10 @@ def poll():
         if busy != _link.busy:
             _link.busy = busy
             _link.send({"busy": busy})
+        while controls.waiting():
+            message = controls.take_message(_link.edits + 1)
+            _link.edits += "edit" in message
+            _link.send(message)
         for message in _link.messages():
             _handle(message)
         if not _link.welcome and time.monotonic() - _link.since > GREETING_SECONDS:
@@ -209,6 +220,13 @@ def _handle(message):
         _set_status("Updating: {}".format(message["working"]["step"]))
     elif "maps" in message:
         _link.maps = message["maps"]
+    elif "controls" in message:
+        controls.offer(message["controls"])
+    elif "settings" in message:
+        # Older ones are from before the last change made here.
+        if message["settings"]["edit"] >= _link.edits and not controls.waiting():
+            controls.receive(message["settings"])
+            _redraw()
     elif "light" in message:
         _link.light = message["light"]
     elif "failed" in message:

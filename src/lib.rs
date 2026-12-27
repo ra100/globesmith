@@ -31,6 +31,7 @@ pub mod presets;
 pub mod preview;
 pub mod rivers;
 pub mod scene;
+pub mod settings;
 pub mod share;
 pub mod star;
 pub mod storage;
