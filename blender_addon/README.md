@@ -64,6 +64,7 @@ planet itself, as sharp as on its own screen, and Blender puts your render toget
 2. Under **Final Render**, choose a folder and press **Draw Frame** or **Animation**. Keep
    the app's window open meanwhile. It stops drawing its own view.
 3. Press **Combine with Render** once. It sets up the compositor and Camera Sees > Cut Out.
+   Press it again after changing Sky or the folder.
 4. Render as always. Only the files are needed now, so close the app to leave all of the
    GPU to Cycles.
 

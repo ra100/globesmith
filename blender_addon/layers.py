@@ -251,8 +251,6 @@ def _group(folder, sky_from):
     pictures = {}
     for name in NAMES:
         numbers = _files(folder, name)
-        if not numbers:
-            raise ValueError("There are no layers in {}".format(folder))
         node = group.nodes.new("CompositorNodeImage")
         node.name = node.label = name
         _point_to(node, folder, name, numbers)
@@ -308,16 +306,26 @@ def _tree_and_end(scene):
 def compose(scene):
     """Stacks the layers with the scene's render in its compositor, in front of
     whatever that does already. Raises ValueError with a reason to show."""
-    group = _group(folder_of(scene), scene.planetgen_layers_sky)
+    folder = folder_of(scene)
+    if not all(_files(folder, name) for name in NAMES):
+        # Before anything of an earlier setup is taken apart.
+        raise ValueError("There are no layers in {}".format(folder))
+    tree, end = _tree_and_end(scene)
+    node = next((n for n in tree.nodes if n.bl_idname == "CompositorNodeGroup" and n.name == GROUP), None)
+    # A node loses its links together with the former group.
+    following = [link.to_socket for link in node.outputs[0].links] if node and node.outputs else []
+    group = _group(folder, scene.planetgen_layers_sky)
     scene.render.film_transparent = True
     for layer in scene.view_layers:
         layer.use_pass_z = layer.use_pass_environment = True
-    tree, end = _tree_and_end(scene)
-    node = next((n for n in tree.nodes if n.bl_idname == "CompositorNodeGroup" and n.name == GROUP), None)
     if node is None:
         node = _insert(tree, end)
     render = next(n for n in tree.nodes if n.bl_idname == "CompositorNodeRLayers")
     node.node_tree = group
+    for socket in following:
+        tree.links.new(node.outputs[0], socket)
+    if not end.is_linked:
+        tree.links.new(node.outputs[0], end)
     tree.links.new(render.outputs["Image"], node.inputs["Image"])
     tree.links.new(render.outputs["Depth"], node.inputs["Depth"])
     if scene.planetgen_layers_sky == "WORLD":
