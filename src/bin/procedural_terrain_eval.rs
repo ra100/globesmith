@@ -1261,6 +1261,8 @@ fn preview_uniforms(params: &PlanetParams, derived: &DerivedProperties) -> Previ
         star_blue: 0.96,
         air_refraction: 0.0,
         star_glare: 0.0,
+        camera_back: [0.; 3],
+        camera_scale: 0.,
         high_layers: Default::default(),
     }
 }

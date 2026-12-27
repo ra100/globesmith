@@ -16,6 +16,10 @@ pub struct Camera {
     pub distance: f32,
     pub zoom: f32,
     pub pan: [f32; 2],
+    /// Unit vector opposite to where a near camera points, in the view's frame,
+    /// whose z axis comes from the planet's middle. Without it the camera points
+    /// where `pan` moves the planet, which is never away from it.
+    pub back: Option<[f32; 3]>,
 }
 
 /// Distance from the planet's centre for a height, 0 for a far camera. The
@@ -44,9 +48,15 @@ fn normalize(v: [f32; 3]) -> [f32; 3] {
 }
 
 impl Camera {
-    /// Tangent of half the planet's apparent size.
+    /// Tangent of half the planet's apparent size. A far camera sees the sky from
+    /// ten radii away.
     fn edge_tangent(&self) -> f32 {
-        1.0 / (self.distance * self.distance - 1.0).max(1.0e-6).sqrt()
+        let distance = if self.distance <= 0.0 {
+            10.0
+        } else {
+            self.distance
+        };
+        1.0 / (distance * distance - 1.0).max(1.0e-6).sqrt()
     }
 
     /// The point in the middle of the picture, in planet radii at its edge.
@@ -54,9 +64,19 @@ impl Camera {
         self.pan.map(|pan| -pan / self.zoom)
     }
 
-    /// Angle that one unit of the picture spans at its middle.
-    fn scale(&self) -> f32 {
+    /// Unit vector opposite to where the camera points.
+    pub fn back(&self) -> [f32; 3] {
         let tangent = self.edge_tangent();
+        let [x, y] = self.aim().map(|aim| -aim * tangent);
+        self.back.unwrap_or_else(|| normalize([x, y, 1.0]))
+    }
+
+    /// Angle that one unit of the picture spans at its middle.
+    pub fn scale(&self) -> f32 {
+        let tangent = self.edge_tangent();
+        if self.back.is_some() {
+            return tangent;
+        }
         let [x, y] = self.aim();
         tangent / (1.0 + tangent * tangent * (x * x + y * y)).sqrt()
     }
@@ -72,9 +92,8 @@ impl Camera {
             let rest = 1.0 - x * x - y * y;
             return (rest > 0.0).then(|| ([x, y, rest.sqrt()], 1.0));
         }
-        let tangent = self.edge_tangent();
         let [aim_x, aim_y] = self.aim();
-        let back = normalize([-aim_x * tangent, -aim_y * tangent, 1.0]);
+        let back = self.back();
         let [right, up, _] = turned_axes(back);
         let scale = self.scale();
         let (u, v) = ((on_plane[0] - aim_x) * scale, (on_plane[1] - aim_y) * scale);
@@ -122,9 +141,6 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 impl Placed {
     /// Closest that a camera may come to the ground, in planet radii.
     const LOWEST: f32 = 0.02;
-    /// A camera that looks further away from the planet than this sees none of
-    /// it, and is aimed here: the cosine of the angle to the planet's centre.
-    const LEAST_TOWARD: f32 = 0.05;
 
     /// The camera, lifted over the air if it stands lower.
     pub fn aimed(&self, air_height: f32) -> Aimed {
@@ -140,6 +156,7 @@ impl Placed {
                     distance: 0.0,
                     zoom,
                     pan: [-x * zoom, -y * zoom],
+                    back: None,
                 },
             };
         }
@@ -153,19 +170,18 @@ impl Placed {
             distance: length.max(1.0 + air_height.max(Self::LOWEST)),
             zoom: 1.0,
             pan: [0.0; 2],
+            back: None,
         };
         // The way out from the planet, as the camera sees it. The preview's view
         // has it for its z axis, turned the least way from the camera's own.
-        let [x, y, z] = on_axes(above);
-        let out = normalize([x, y, z.max(Self::LEAST_TOWARD)]);
+        let out = normalize(on_axes(above));
         let turn = turned_axes(out);
         let rotation = turn.map(|column| {
             std::array::from_fn(|i| (0..3).map(|axis| self.axes[axis][i] * column[axis]).sum())
         });
-        let tangent = camera.edge_tangent();
-        // `scale` with this aim: the tangent over the length of (x / z, y / z, 1).
-        camera.zoom = zoom_of(tangent * out[2]);
-        camera.pan = [out[0], out[1]].map(|side| -side / out[2] / tangent * camera.zoom);
+        camera.zoom = zoom_of(camera.edge_tangent());
+        // The least turn the other way.
+        camera.back = Some([-out[0], -out[1], out[2]]);
         Aimed { rotation, camera }
     }
 }
@@ -179,6 +195,7 @@ mod tests {
             distance,
             zoom,
             pan,
+            back: None,
         }
     }
 
@@ -243,6 +260,13 @@ mod tests {
             (aside, 0.7, false),
             (aside, 0.05, false),
             (aside, 1.3, true),
+            // Along the horizon, and away from the planet but for the lower corner.
+            (right.map(|c| c * 1.05), 1.5, false),
+            (
+                std::array::from_fn(|i| right[i] * 1.05 - back[i] * 0.2),
+                1.5,
+                false,
+            ),
         ] {
             let placed = Placed {
                 place,

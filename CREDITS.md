@@ -50,6 +50,7 @@ them.
 - Neyret (2003). [Advected Textures](https://doi.org/10.2312/SCA03/147-153). *Symposium on Computer Animation*. Carrying cloud detail along with the wind.
 - Wrenninge, Kulla & Lundqvist (2013). [Oz: The Great and Volumetric](https://doi.org/10.1145/2504459.2504518). *SIGGRAPH Talks*. Light scattered many times inside clouds.
 - Kumaraswamy (1980). [A generalized probability density function for double-bounded random processes](https://doi.org/10.1016/0022-1694(80)90036-0). *Journal of Hydrology*. Density of clouds from base to top.
+- Jarzynski & Olano (2020). [Hash Functions for GPU Rendering](https://jcgt.org/published/0009/03/02/). *Journal of Computer Graphics Techniques*. Random numbers for clouds, and for the stars behind them.
 - Whittaker (1975). *Communities and Ecosystems*. Macmillan. Biomes by temperature and moisture.
 
 ## Mantle, rivers and terrain

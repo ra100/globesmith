@@ -39,7 +39,7 @@ app moves the sliders here.
 - Grey settings do nothing on this planet, such as continents on MARS.
 - The two arrows next to Presets undo and redo in the app, where a whole drag is one
   step. Blender's own Undo does not change the planet.
-- Gas mix, rings and auroras are only in the app.
+- Gas mix, rings and auroras are only in the app. Its final frames show them.
 
 ### Camera
 
@@ -52,6 +52,44 @@ dims what the camera leaves out of its square picture.
 - The camera stays above the air: a lower one is lifted. Lens shift and depth of field are
   left out, and panoramic cameras are drawn with their ordinary lens.
 - The app lights the planet from where `Planet Gen Sun` stands, also if you turned it.
+
+### Final render
+
+The planet in the scene has maps of a fixed size. For the final picture, the app draws the
+planet itself, as sharp as on its own screen, and Blender puts your render together with it.
+
+1. Set up the shot, with the scene's camera and, if you like, its animation. For a ship in
+   meters, press **Real Size**: the planet gets its true size, and the scene's origin is
+   then in orbit over its day side. Build the ship there.
+2. Under **Final Render**, choose a folder and press **Draw Frame** or **Animation**. Keep
+   the app's window open meanwhile. It stops drawing its own view.
+3. Press **Combine with Render** once. It sets up the compositor and Camera Sees > Cut Out.
+4. Render as always. Only the files are needed now, so close the app to leave all of the
+   GPU to Cycles.
+
+Draw the frames again after changing the planet, the camera, the sun or the picture's size.
+Other objects, lights and materials can change freely.
+
+From the back, the compositor stacks: the sky; the sun; your objects behind the planet; the
+air, which dims and colors all of these; the planet; and your objects in front. So a moon
+can rise from behind the planet through its red air. Add glare after the group
+`Planet Gen Layers`, not before it.
+
+| File | Content |
+|------|---------|
+| `planet_0001.exr` | The planet's and the air's own light. Alpha is what they cover, for programs without the other files |
+| `air_0001.exr` | How much light the air and clouds let through, per color |
+| `depth_0001.exr` | Distance to the planet along the camera's axis, in Blender units |
+| `sun_0001.exr` | The bare sun, to add. Up to 65,000 times as bright as white |
+| `stars_0001.exr` | The app's stars, used with Sky > App. **World** takes the sky of your scene, such as a nebula |
+
+- A picture can be up to 4608 pixels wide, lens shift included. Panoramic cameras do not work.
+- Your objects get the planet's light and reflections from the planet in the scene. The
+  other way round nothing arrives: a nebula or a lamp does not light the app's planet, and
+  objects cast no shadow on it.
+- The air bends the light of the app's sun, not that of your sky or objects.
+- The app draws no motion blur or depth of field for the planet.
+- Colors are linear, without the app's softening of bright areas. AgX suits them best.
 
 ### Light
 

@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Planet Gen Importer",
     "author": "Planet Gen",
-    "version": (1, 5, 0),
+    "version": (1, 6, 0),
     "blender": (4, 1, 0),
     "location": "View3D > Sidebar > Planet Gen",
     "description": "Follow the planet in the running Planet Gen app, or import its exported textures",
@@ -11,8 +11,8 @@ bl_info = {
 import bpy
 import os
 
-from . import air, cloud_bridge, controls, live
-from bpy.props import StringProperty, EnumProperty
+from . import air, cloud_bridge, controls, layers, live
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
 
@@ -339,6 +339,75 @@ class PLANETGEN_OT_star_sky(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class PLANETGEN_OT_real_size(bpy.types.Operator):
+    """Give the live planet its real size below the middle of the scene, where the ship belongs"""
+    bl_idname = "planetgen.real_size"
+    bl_label = "Real Size"
+    bl_options = {"REGISTER", "UNDO"}
+
+    altitude: FloatProperty(
+        name="Altitude (km)",
+        description="Height of the middle of the scene over the ground",
+        default=400.0,
+        min=1.0,
+        soft_max=100000.0,
+    )
+
+    @classmethod
+    def poll(cls, _context):
+        return "planetgen_radius_km" in bpy.data.objects.get(live.PLANET, ())
+
+    def execute(self, context):
+        live.set_real_size(context.scene, self.altitude)
+        return {"FINISHED"}
+
+
+class PLANETGEN_OT_draw_layers(bpy.types.Operator):
+    """Let the app draw the planet, the stars and the sun as separate pictures for this scene's camera"""
+    bl_idname = "planetgen.draw_layers"
+    bl_label = "Draw Layers"
+
+    animation: BoolProperty(name="Animation", description="Every frame of the scene", options={"SKIP_SAVE"})
+
+    @classmethod
+    def poll(cls, _context):
+        return live.is_connected() and not layers.is_running()
+
+    def execute(self, context):
+        try:
+            live.draw_layers(context.scene, self.animation)
+        except ValueError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class PLANETGEN_OT_stop_layers(bpy.types.Operator):
+    """Stop after the present frame. The frames drawn so far stay"""
+    bl_idname = "planetgen.stop_layers"
+    bl_label = "Stop"
+
+    def execute(self, _context):
+        layers.stop()
+        return {"FINISHED"}
+
+
+class PLANETGEN_OT_compose_layers(bpy.types.Operator):
+    """Stack the layers with this scene's render in the compositor, by depth, and cut the live planet out of the render"""
+    bl_idname = "planetgen.compose_layers"
+    bl_label = "Combine with Render"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        try:
+            layers.compose(context.scene)
+        except ValueError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        context.scene.planetgen_live_view = "CUTOUT"
+        return {"FINISHED"}
+
+
 # ============ Panel ============
 
 class PLANETGEN_PT_panel(bpy.types.Panel):
@@ -366,7 +435,32 @@ class PLANETGEN_PT_panel(bpy.types.Panel):
             column = layout.column(align=True)
             column.label(text="App View")
             column.row(align=True).prop(scene, "planetgen_live_camera", expand=True)
+            layout.operator("planetgen.real_size", icon="DRIVER_DISTANCE")
         layout.operator("planetgen.star_sky", icon="WORLD")
+
+
+class PLANETGEN_PT_layers(bpy.types.Panel):
+    bl_label = "Final Render"
+    bl_idname = "PLANETGEN_PT_layers"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Planet Gen"
+    bl_order = 2
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(context.scene, "planetgen_layers_dir")
+        if layers.is_running():
+            layout.label(text=layers.status())
+            layout.operator("planetgen.stop_layers", icon="CANCEL")
+        else:
+            row = layout.row(align=True)
+            row.operator("planetgen.draw_layers", text="Draw Frame", icon="RENDER_STILL")
+            row.operator("planetgen.draw_layers", text="Animation", icon="RENDER_ANIMATION").animation = True
+        column = layout.column(align=True)
+        column.label(text="Sky")
+        column.row(align=True).prop(context.scene, "planetgen_layers_sky", expand=True)
+        column.operator("planetgen.compose_layers", icon="NODE_COMPOSITING")
 
 
 class PLANETGEN_PT_export(bpy.types.Panel):
@@ -375,7 +469,7 @@ class PLANETGEN_PT_export(bpy.types.Panel):
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Planet Gen"
-    bl_order = 2
+    bl_order = 3
 
     def draw(self, context):
         layout = self.layout
@@ -423,7 +517,12 @@ classes = (
     PLANETGEN_OT_connect,
     PLANETGEN_OT_disconnect,
     PLANETGEN_OT_star_sky,
+    PLANETGEN_OT_real_size,
+    PLANETGEN_OT_draw_layers,
+    PLANETGEN_OT_stop_layers,
+    PLANETGEN_OT_compose_layers,
     PLANETGEN_PT_panel,
+    PLANETGEN_PT_layers,
     PLANETGEN_PT_export,
 )
 
@@ -454,6 +553,17 @@ def register():
         description="Whose view the Planet Gen app shows",
         items=live.APP_VIEWS,
     )
+    bpy.types.Scene.planetgen_layers_dir = StringProperty(
+        name="Folder",
+        description="Where the app writes the planet, the stars and the sun for the compositor",
+        default="//planet_layers/",
+        subtype="DIR_PATH",
+    )
+    bpy.types.Scene.planetgen_layers_sky = EnumProperty(
+        name="Sky",
+        description="What stands behind everything",
+        items=layers.SKIES,
+    )
     controls.register()
     live.register()
 
@@ -464,6 +574,8 @@ def unregister():
     del bpy.types.Scene.planetgen_live_size
     del bpy.types.Scene.planetgen_live_view
     del bpy.types.Scene.planetgen_live_camera
+    del bpy.types.Scene.planetgen_layers_dir
+    del bpy.types.Scene.planetgen_layers_sky
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
     del bpy.types.Scene.planetgen_dir

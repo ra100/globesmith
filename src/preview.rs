@@ -1,6 +1,7 @@
 use crate::air_layers::{AirLayer, LAYERS};
 use crate::atmosphere::{Atmosphere, Table, Tables};
 use crate::aurora::AuroraUniforms;
+use crate::camera::Camera;
 use crate::cloud_synthesis::CloudSynthesisGpu;
 use crate::gpu::{GpuContext, PassTimer};
 use crate::pipeline_build::PipelineBuild;
@@ -91,7 +92,33 @@ pub struct PreviewUniforms {
     pub air_refraction: f32,
     /// Light that the lens scatters around the star, 0 = none.
     pub star_glare: f32,
+    /// Unit vector opposite to where a near camera points, as [`Camera::back`];
+    /// zeros for where the pan points it.
+    pub camera_back: [f32; 3],
+    /// Set by the renderer.
+    pub camera_scale: f32,
     pub high_layers: [AirLayer; LAYERS],
+}
+
+impl PreviewUniforms {
+    pub fn camera(&self) -> Camera {
+        Camera {
+            distance: self.camera_distance,
+            zoom: self.zoom,
+            pan: [self.pan_x, self.pan_y],
+            back: (self.camera_back != [0.0; 3]).then_some(self.camera_back),
+        }
+    }
+
+    /// With what the shader reads of the camera worked out.
+    fn aimed(self) -> Self {
+        let camera = self.camera();
+        Self {
+            camera_back: camera.back(),
+            camera_scale: camera.scale(),
+            ..self
+        }
+    }
 }
 
 /// Giant-planet cloud deck (giant.wgsl) for the preview and texture
@@ -443,6 +470,8 @@ struct PipelineKey {
     format: wgpu::TextureFormat,
     view_mode: u32,
     parts: Parts,
+    /// Draws the pictures of `layers.rs`.
+    layers: bool,
 }
 
 impl PipelineKey {
@@ -450,6 +479,7 @@ impl PipelineKey {
         format: CloudColumns::FORMAT,
         view_mode: 0,
         parts: Parts::ALL,
+        layers: false,
     };
 }
 
@@ -689,8 +719,37 @@ impl CloudColumnsKey {
     }
 }
 
+/// Where the rays of a pixel pass its middle in the pictures for `layers.rs`:
+/// a turned square, which smooths level and upright edges in four steps.
+/// Without it coasts and ridges flicker once the camera moves.
+const LAYER_SAMPLES: [[f32; 2]; 4] = [
+    [-0.125, -0.375],
+    [0.375, -0.125],
+    [-0.375, 0.125],
+    [0.125, 0.375],
+];
+
 /// The fields that a picture of the planet is drawn from.
 #[derive(Clone, Copy)]
+struct FrameTarget<'a> {
+    /// More than one only for `layers.rs`.
+    views: [Option<&'a wgpu::TextureView>; 3],
+    /// Pixels along one side of the square view.
+    size: u32,
+    /// Corner and size of the part of the view that is drawn, if not all of it.
+    part: Option<[u32; 4]>,
+}
+
+impl<'a> FrameTarget<'a> {
+    fn new(view: &'a wgpu::TextureView, size: u32) -> Self {
+        Self {
+            views: [Some(view), None, None],
+            size,
+            part: None,
+        }
+    }
+}
+
 struct FrameInputs<'a> {
     terrain: &'a wgpu::TextureView,
     /// Wind and continentality, or the pressure for its map view.
@@ -981,6 +1040,7 @@ impl PreviewRenderer {
             format: Self::INTERACTIVE_FORMAT,
             view_mode: uniforms.view_mode,
             parts: self.complete_parts(uniforms),
+            layers: false,
         };
         let mut pipelines = self.pipelines.borrow_mut();
         // A slider can ask for one small pipeline after the other.
@@ -992,20 +1052,7 @@ impl PreviewRenderer {
             if small_one_underway && !key.parts.clouds {
                 return false;
             }
-            pipelines
-                .entry(key)
-                .or_insert_with(|| {
-                    log::debug!("compiling {key:?}");
-                    let (source, layout) = (
-                        Arc::clone(&self.shader_source),
-                        self.pipeline_layout.clone(),
-                    );
-                    let device = gpu.device.clone();
-                    PipelineSlot::Building(PipelineBuild::start(move || {
-                        create_pipeline(&device, &source, &layout, key)
-                    }))
-                })
-                .is_ready()
+            self.start_pipeline(gpu, &mut pipelines, key).is_ready()
         };
         let columns_ready = !draws_columns || compile(PipelineKey::CLOUD_COLUMNS);
         if compile(complete) && columns_ready {
@@ -1036,6 +1083,7 @@ impl PreviewRenderer {
             format,
             view_mode: uniforms.view_mode,
             parts: self.complete_parts(uniforms),
+            layers: false,
         };
         let without_clouds = PipelineKey {
             parts: Parts::without_clouds(uniforms),
@@ -1051,22 +1099,46 @@ impl PreviewRenderer {
         } else {
             complete
         };
-        let mut take = |key: PipelineKey| {
-            let pipeline = match pipelines.remove(&key) {
-                Some(PipelineSlot::Ready(pipeline)) => pipeline,
-                Some(PipelineSlot::Building(build)) => build.finish(),
-                None => {
-                    create_pipeline(&gpu.device, &self.shader_source, &self.pipeline_layout, key)
-                }
-            };
-            pipelines.insert(key, PipelineSlot::Ready(pipeline.clone()));
-            pipeline
-        };
+        let mut take = |key| self.take_pipeline(gpu, &mut pipelines, key);
         FramePipelines {
             cloud_columns: (draws_columns && key.parts.clouds)
                 .then(|| take(PipelineKey::CLOUD_COLUMNS)),
             planet: take(key),
         }
+    }
+
+    /// The pipeline of `key`, which starts to compile in the background if it is new.
+    fn start_pipeline<'a>(
+        &self,
+        gpu: &GpuContext,
+        pipelines: &'a mut HashMap<PipelineKey, PipelineSlot>,
+        key: PipelineKey,
+    ) -> &'a PipelineSlot {
+        pipelines.entry(key).or_insert_with(|| {
+            log::debug!("compiling {key:?}");
+            let source = Arc::clone(&self.shader_source);
+            let layout = self.pipeline_layout.clone();
+            let device = gpu.device.clone();
+            PipelineSlot::Building(PipelineBuild::start(move || {
+                create_pipeline(&device, &source, &layout, key)
+            }))
+        })
+    }
+
+    /// The pipeline of `key`, after waiting for the compiler if necessary.
+    fn take_pipeline(
+        &self,
+        gpu: &GpuContext,
+        pipelines: &mut HashMap<PipelineKey, PipelineSlot>,
+        key: PipelineKey,
+    ) -> wgpu::RenderPipeline {
+        let pipeline = match pipelines.remove(&key) {
+            Some(PipelineSlot::Ready(pipeline)) => pipeline,
+            Some(PipelineSlot::Building(build)) => build.finish(),
+            None => create_pipeline(&gpu.device, &self.shader_source, &self.pipeline_layout, key),
+        };
+        pipelines.insert(key, PipelineSlot::Ready(pipeline.clone()));
+        pipeline
     }
 
     /// Everything that the view of `uniforms` may show. Only the lit planet and
@@ -1224,7 +1296,7 @@ impl PreviewRenderer {
                 wind: cloud_view,
                 weather: weather_views,
             },
-            (&self.target_view, self.size),
+            FrameTarget::new(&self.target_view, self.size),
             true,
             timer,
         );
@@ -1245,7 +1317,7 @@ impl PreviewRenderer {
         pipelines: &FramePipelines,
         uniforms: &PreviewUniforms,
         inputs: FrameInputs<'_>,
-        (render_view, size): (&wgpu::TextureView, u32),
+        FrameTarget { views, size, part }: FrameTarget<'_>,
         keep_clouds: bool,
         timer: Option<&PassTimer>,
     ) {
@@ -1329,7 +1401,7 @@ impl PreviewRenderer {
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("preview uniforms"),
-                    contents: bytemuck::bytes_of(uniforms),
+                    contents: bytemuck::bytes_of(&uniforms.aimed()),
                     usage: wgpu::BufferUsages::UNIFORM,
                 });
             gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1453,22 +1525,31 @@ impl PreviewRenderer {
             ..*uniforms
         };
 
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("preview pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: render_view,
+        let adds_up = views[1].is_some();
+        let background = if adds_up {
+            wgpu::Color::TRANSPARENT
+        } else {
+            wgpu::Color {
+                r: 0.02,
+                g: 0.02,
+                b: 0.05,
+                a: 1.0,
+            }
+        };
+        let attachments = views.map(|view| {
+            view.map(|view| wgpu::RenderPassColorAttachment {
+                view,
                 resolve_target: None,
                 depth_slice: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 0.02,
-                        g: 0.02,
-                        b: 0.05,
-                        a: 1.0,
-                    }),
+                    load: wgpu::LoadOp::Clear(background),
                     store: wgpu::StoreOp::Store,
                 },
-            })],
+            })
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("preview pass"),
+            color_attachments: &attachments[..views.iter().flatten().count()],
             depth_stencil_attachment: None,
             timestamp_writes: timer.map(if columns_drawn {
                 PassTimer::writes_end
@@ -1479,7 +1560,25 @@ impl PreviewRenderer {
         });
         pass.set_pipeline(&pipelines.planet);
         pass.set_bind_group(0, &bind_group(&uniforms, &columns), &[]);
-        pass.draw(0..3, 0..1);
+        if let Some([x, y, width, height]) = part {
+            pass.set_scissor_rect(x, y, width, height);
+        }
+        if !adds_up {
+            pass.draw(0..3, 0..1);
+            return;
+        }
+        let share = 1.0 / LAYER_SAMPLES.len() as f64;
+        pass.set_blend_constant(wgpu::Color {
+            r: share,
+            g: share,
+            b: share,
+            a: share,
+        });
+        let side = size as f32;
+        for [x, y] in LAYER_SAMPLES {
+            pass.set_viewport(x, y, side, side, 0.0, 1.0);
+            pass.draw(0..3, 0..1);
+        }
     }
 
     /// Upload terrain data to a cubemap texture (R16Float for filterability).
@@ -1693,7 +1792,7 @@ impl PreviewRenderer {
                 wind: cloud_view,
                 weather: weather_views,
             },
-            (&render_view, size),
+            FrameTarget::new(&render_view, size),
             false,
             None,
         );
@@ -1739,7 +1838,7 @@ impl PreviewRenderer {
                 wind: cloud_view,
                 weather: weather_views,
             },
-            (&target_view, size),
+            FrameTarget::new(&target_view, size),
             false,
             None,
         );
@@ -1750,6 +1849,87 @@ impl PreviewRenderer {
             crate::gpu::map_read(&gpu, readback.slice(..), None).await?;
             Ok(read_rows(&readback, size))
         }
+    }
+}
+
+/// Drawing for `layers.rs`.
+#[cfg(not(target_arch = "wasm32"))]
+impl PreviewRenderer {
+    fn layers_key(&self, uniforms: &PreviewUniforms) -> PipelineKey {
+        PipelineKey {
+            format: crate::layers::FORMAT,
+            view_mode: 0,
+            parts: self.complete_parts(uniforms),
+            layers: true,
+        }
+    }
+
+    /// Compiles what [`Self::draw_layers`] needs in the background. True once
+    /// it is there.
+    pub fn compile_layers(&self, gpu: &GpuContext, uniforms: &PreviewUniforms) -> bool {
+        let mut pipelines = self.pipelines.borrow_mut();
+        let mut is_ready = |key| {
+            self.start_pipeline(gpu, &mut pipelines, key);
+            pipelines.get(&key).is_some_and(PipelineSlot::is_ready)
+        };
+        let planet_ready = is_ready(self.layers_key(uniforms));
+        (!self.draws_cloud_columns(uniforms) || is_ready(PipelineKey::CLOUD_COLUMNS))
+            && planet_ready
+    }
+
+    /// Draws the part `frame` of the lit view and starts to read it back: the
+    /// planet, its air, and the sun.
+    pub fn draw_layers(
+        &self,
+        gpu: &GpuContext,
+        uniforms: &PreviewUniforms,
+        terrain: &wgpu::TextureView,
+        wind: Option<&wgpu::TextureView>,
+        weather: Option<(&wgpu::TextureView, &wgpu::TextureView)>,
+        frame: crate::layers::Frame,
+    ) -> [crate::layers::Readback; 3] {
+        let targets = [(); 3].map(|()| crate::layers::target(gpu, frame.side, frame.side));
+        let views = targets
+            .each_ref()
+            .map(|t| t.create_view(&Default::default()));
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("layers encoder"),
+            });
+        let mut pipelines = self.pipelines.borrow_mut();
+        let mut take = |key| self.take_pipeline(gpu, &mut pipelines, key);
+        let frame_pipelines = FramePipelines {
+            cloud_columns: self
+                .draws_cloud_columns(uniforms)
+                .then(|| take(PipelineKey::CLOUD_COLUMNS)),
+            planet: take(self.layers_key(uniforms)),
+        };
+        drop(pipelines);
+        let ([x, y], [width, height]) = (frame.origin, frame.size);
+        self.encode_render(
+            gpu,
+            &mut encoder,
+            &frame_pipelines,
+            uniforms,
+            FrameInputs {
+                terrain,
+                wind,
+                weather,
+            },
+            FrameTarget {
+                views: views.each_ref().map(Some),
+                size: frame.side,
+                part: Some([x, y, width, height]),
+            },
+            false,
+            None,
+        );
+        let readbacks = targets
+            .each_ref()
+            .map(|target| crate::layers::Readback::encode(gpu, &mut encoder, target, frame));
+        gpu.queue.submit(Some(encoder.finish()));
+        readbacks
     }
 }
 
@@ -1766,25 +1946,38 @@ fn create_pipeline(
         format,
         view_mode,
         parts,
+        layers,
     }: PipelineKey,
 ) -> wgpu::RenderPipeline {
     let started = web_time::Instant::now();
     let (entry_point, target_count) = match format {
+        _ if layers => ("fs_layers", 3),
         CloudColumns::FORMAT => ("fs_cloud_columns", 2),
         PreviewRenderer::INTERACTIVE_FORMAT => ("fs_main_display", 1),
         _ => ("fs_main", 1),
     };
-    let targets = std::array::from_fn::<_, 2, _>(|_| {
+    let share_added = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Constant,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    };
+    let targets = std::array::from_fn::<_, 3, _>(|_| {
         Some(wgpu::ColorTargetState {
             format,
-            blend: None,
+            blend: layers.then_some(wgpu::BlendState {
+                color: share_added,
+                alpha: share_added,
+            }),
             write_mask: wgpu::ColorWrites::ALL,
         })
     });
-    let source = parts.apply(shader_source).replace(
+    let mut source = parts.apply(shader_source).replace(
         "const VIEW: u32 = 0u;",
         &format!("const VIEW: u32 = {view_mode}u;"),
     );
+    if layers {
+        source = source.replace("const LAYERS: bool = false;", "const LAYERS: bool = true;");
+    }
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("preview cubemap shader"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -1945,6 +2138,8 @@ mod tests {
             star_blue: 0.96,
             air_refraction: 0.0,
             star_glare: 0.0,
+            camera_back: [0.0; 3],
+            camera_scale: 0.0,
             high_layers: [AirLayer::default(); LAYERS],
         }
     }
@@ -2912,6 +3107,71 @@ mod tests {
             ),
             "detail must change cloudy weather"
         );
+    }
+
+    /// Low over the horizon, looking along it: half of the picture is sky.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn preview_gpu_layers_add_up_to_the_picture() {
+        let gpu = GpuContext::new().expect("GPU context");
+        let renderer = PreviewRenderer::new(&gpu);
+        let terrain = TectonicTerrain {
+            faces: std::array::from_fn(|_| vec![-0.5; 1024]),
+            resolution: 32,
+        };
+        let terrain_view = renderer.upload_terrain(&gpu, &terrain);
+        let size = 96;
+        let level = PreviewUniforms {
+            camera_distance: 1.1,
+            camera_back: [0.0, -1.0, 0.0],
+            zoom: 1.5,
+            atmosphere_density: 1.0,
+            atmosphere_height: 0.02,
+            show_atmosphere_layer: 1.0,
+            light_dir: [0.0, 0.96, -0.28],
+            star_radius: 0.05,
+            star_red: 1.0,
+            star_green: 1.0,
+            star_blue: 1.0,
+            ..uniforms()
+        };
+        let whole = renderer.render(&gpu, &level, &terrain_view, None, None, size);
+        let frame = crate::layers::Frame {
+            side: size,
+            origin: [8, 16],
+            size: [80, 64],
+        };
+        let [planet, air, sun] = renderer
+            .draw_layers(&gpu, &level, &terrain_view, None, None, frame)
+            .map(|layer| pollster::block_on(layer.rows(&gpu)).expect("a layer"));
+        let (mut ground, mut sky, mut differing) = (0, 0, 0);
+        for (row, column) in (0..64).flat_map(|row| (0..80).map(move |column| (row, column))) {
+            let of = |layer: &[Vec<f32>]| -> [f32; 4] {
+                std::array::from_fn(|channel| layer[row][column * 4 + channel])
+            };
+            let ([planet, air, sun], at) = (
+                [of(&planet), of(&air), of(&sun)],
+                ((row + 16) * size as usize + column + 8) * 4,
+            );
+            ground += usize::from(planet[3] == 1.0);
+            sky += usize::from(planet[3] == 0.0);
+            assert_eq!(sun[3], 0.0);
+            assert!(air[3] > 0.0, "{row} {column}: {}", air[3]);
+            // Stars and the smooth edge of the sun differ.
+            if air[1] > 0.5 || sun[1] > 0.0 {
+                continue;
+            }
+            differing += usize::from((0..3).any(|channel| {
+                let shown = (f32::from(whole[at + channel]) / 255.0).powf(2.2);
+                let toned = planet[channel] / (planet[channel] + 1.0);
+                (shown - toned).abs() > 0.03
+            }));
+        }
+        // Only along the horizon, which is smooth in the layers.
+        assert!(differing < 160, "{differing}");
+        assert!(ground > 1000 && sky > 1000, "{ground} {sky}");
+        let brightest = sun.iter().flatten().copied().fold(0.0, f32::max);
+        assert!(brightest > 100.0, "{brightest}");
     }
 
     #[test]
@@ -5458,8 +5718,6 @@ fn seam_oracle(@builtin(global_invocation_id) id: vec3<u32>) {
 
     #[test]
     fn a_near_camera_sees_the_ground_and_the_sun_where_they_are() {
-        use crate::camera::Camera;
-
         let gpu = GpuContext::new().expect("GPU init failed");
         let renderer = PreviewRenderer::new(&gpu);
         let terrain = TectonicTerrain {
@@ -5487,6 +5745,7 @@ fn seam_oracle(@builtin(global_invocation_id) id: vec3<u32>) {
             distance,
             zoom,
             pan,
+            back: None,
         };
         let place = |index: usize| {
             [index as u32 % size, index as u32 / size]
@@ -5775,6 +6034,7 @@ fn seam_oracle(@builtin(global_invocation_id) id: vec3<u32>) {
                 format: wgpu::TextureFormat::Rgba8UnormSrgb,
                 view_mode: 0,
                 parts: Parts::without_clouds(&planet),
+                layers: false,
             };
             let first = PreviewRenderer::new(&gpu);
             first.pipelines.borrow_mut().insert(
@@ -5930,7 +6190,12 @@ fn seam_oracle(@builtin(global_invocation_id) id: vec3<u32>) {
             aurora: false,
             high_layers: false,
         };
-        assert_eq!(none.apply(source).matches(": bool = false;").count(), 8);
+        let left_out = none
+            .apply(source)
+            .lines()
+            .filter(|line| line.starts_with("const WITH_") && line.ends_with(": bool = false;"))
+            .count();
+        assert_eq!(left_out, 8);
     }
 
     #[test]

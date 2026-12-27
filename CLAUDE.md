@@ -44,6 +44,7 @@ src/
   export.rs       — Tiled EXR export, including six-channel cloud reconstruction output
   settings.rs     — Settings that shape maps and light, one list for the app's rows and Blender's sidebar; add new ones here
   bridge.rs       — Live link to Blender: local socket, small exports, light and settings after every change (other end: `blender_addon/live.py`)
+  layers.rs       — The planet, its air, depth, sun and stars as separate pictures, frame by frame, for Blender's compositor (other end: `blender_addon/layers.py`)
   web.rs          — Browser build (wasm32): WebGPU setup, loading/failure screen, downloads
   task.rs, storage.rs, exr_memory.rs, zip_store.rs — Platform split: background jobs, export files, web EXR/ZIP writers
   history.rs      — Undo/redo over whole planet settings; decides what an undo must rebuild
@@ -61,10 +62,11 @@ src/
     cloud_column_mips.wgsl — Coarser levels of the view's cloud columns, for soft far shadows
     terrain_detail.wgsl  — Finishes a fine terrain tile: adds valleys and gullies, packs the heights
     gullies.wgsl         — Ridges and gullies that run downhill, shared by the fine tiles and the export
+    star_sky.wgsl        — Stars with fixed places in the sky, for `layers.rs`
     water_edges.wgsl     — Edges of rivers and lakes from the coarse river map, shared by preview and export
     plate_motion.wgsl    — Plate lookup shared by preview and emission export; lava along boundaries
     rocky.wgsl           — Stagnant-lid crust (craters, basins, maria, volcanoes, dichotomy), regolith albedo, sulphur, magma, frost, Hapke light
-blender_addon/    — Blender add-on: importer, `live.py` (follows the app), `air.py` (sun lamp, air shell, star sky), `controls.py` (planet settings in the sidebar), `cloud_bridge.py` (cloud detail)
+blender_addon/    — Blender add-on: importer, `live.py` (follows the app), `air.py` (sun lamp, air shell, star sky), `controls.py` (planet settings in the sidebar), `layers.py` (final render: asks for the frames and stacks them), `cloud_bridge.py` (cloud detail)
 web/index.html, Trunk.toml — Browser page built by trunk (see docs/WEB.md)
 docs/
   research/       — Research documents (planetary science, GPU techniques)

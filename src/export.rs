@@ -2045,6 +2045,8 @@ fn cloud_export_uniforms(snapshot: WeatherSnapshot, cloud_thin_lift: f32) -> Pre
         star_blue: 0.96,
         air_refraction: 0.0,
         star_glare: 0.0,
+        camera_back: [0.0; 3],
+        camera_scale: 0.0,
         high_layers: Default::default(),
     }
 }

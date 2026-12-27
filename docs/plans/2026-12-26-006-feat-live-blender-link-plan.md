@@ -1,7 +1,7 @@
 ---
 title: A live link between the app and Blender
 type: feat
-status: active
+status: completed
 date: 2026-12-26
 origin: R's request of 2026-12-26, a "seamless" bridge without manual refresh
 ---
@@ -74,3 +74,16 @@ clamped.
 | Star | Where the lamp stands in Blender | The lamp can be turned by hand, and stays behind when the planet object is turned |
 | Frame | The square viewport spans the longer side of Blender's picture and dims the rest | Works for every format without a new layout |
 | Which view | The scene's camera or the largest 3D viewport, 30 times a second while followed | The viewport is handy while setting up, the camera for the shot |
+
+## Step 5: final render in layers
+
+| Part | Choice | Why |
+|---|---|---|
+| Transport | Files per frame, drawn before the render | Cycles gets the whole GPU, a render can be repeated without the app, and any compositor can read them |
+| Air | What it lets through per color, apart from what it adds | Only so does a moon or sun behind it turn red |
+| Order | A depth per pixel, compared with Blender's | Objects can pass from behind the planet to its front in one shot |
+| Edges | Four rays per pixel | Coasts and ridges would flicker in a moving picture |
+| Fine terrain | A frame waits until all of its tiles are there | No jumps in detail from frame to frame |
+| Direction | The camera's axes go to the shader, instead of a place on the planet that it aims at | A ship in low orbit is often looked at level, with the planet below or out of the picture |
+| Scale | Real Size puts the planet below the origin, in meters | Blender's numbers are finest at the origin, where the ship is |
+| Glare | Left to Blender | It has to come after the ship that covers the sun |
