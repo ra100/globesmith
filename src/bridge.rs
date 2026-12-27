@@ -627,16 +627,18 @@ fn serve(
     key: &str,
 ) -> Result<(), String> {
     let text = |e: std::io::Error| e.to_string();
-    stream
-        .set_read_timeout(Some(GREETING_TIMEOUT))
-        .map_err(text)?;
     stream.set_write_timeout(Some(SEND_TIMEOUT)).map_err(text)?;
     let mut reader = BufReader::new(stream.try_clone().map_err(text)?);
+    reader
+        .get_ref()
+        .set_read_timeout(Some(GREETING_TIMEOUT))
+        .map_err(text)?;
     let greeting = read_request(&mut reader)?.ok_or("no greeting")?;
     if greeting.key.as_deref() != Some(key) {
         return Err("a client without the right key".to_owned());
     }
-    stream.set_read_timeout(None).map_err(text)?;
+    // Windows keeps the timeout with each handle, so it goes from the one that reads.
+    reader.get_ref().set_read_timeout(None).map_err(text)?;
     {
         let mut state = shared.state();
         state.connected = true;
