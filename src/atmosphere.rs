@@ -10,6 +10,9 @@
 //! Lengths are in planet radii. The optical properties mirror
 //! `atmosphere_extinction` in preview_cubemap.wgsl.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod shell;
+
 use crate::preview::PreviewUniforms;
 
 pub const TRANSMITTANCE_SIZE: [u32; 2] = [128, 32];

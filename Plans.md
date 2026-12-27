@@ -619,7 +619,7 @@ R (2026-12-26): no manual refresh in Blender, planet settings and camera from Bl
 | Task | 内容 | DoD | Depends | Status |
 |------|------|-----|---------|--------|
 | 29.1 | Live maps: the app sends small maps after every change (`bridge.rs`), the add-on puts them on a planet with clouds (`blender_addon/live.py`) | `preview_gpu_a_changed_planet_reaches_a_connected_client`; a preset clicked in the app shows in an open Cycles and EEVEE viewport | - | cc:完了 |
-| 29.2 | Light from the planet: a hidden low-resolution globe, an air shell colored by the app's sky tables, a sun lamp, a star map | A chrome ball beside the planet reflects it in Cycles | 29.1 | cc:TODO |
+| 29.2 | Light from the planet: a hidden low-resolution globe, an air shell colored by the app's sky tables, a sun lamp, a star map | `preview_gpu_the_star_moves_without_new_maps`; balls over the day side, the night side and the day-night line look right in Cycles | 29.1 | cc:完了 |
 | 29.3 | Planet settings in Blender's sidebar | A slider in Blender changes the planet in both | 29.1 | cc:TODO |
 | 29.4 | Linked camera, with true perspective in the app (25.3) | The app shows Blender's view of the planet | 29.1, 25.3 | cc:TODO |
 | 29.5 | Final render in layers, and animations (26.3) | Planet, stars and sun come as separate layers | 29.4 | cc:TODO |

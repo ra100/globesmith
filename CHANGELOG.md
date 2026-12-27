@@ -14,6 +14,10 @@ behaviour).
   also in an open Cycles or EEVEE viewport. The maps are 1K at first, 2K or 4K on
   request, and stay in the .blend file. The BLENDER section in the app's right panel
   shows how far the maps are.
+- The live planet lights the Blender scene in Cycles: a sun lamp with the direction,
+  color and size of the app's star, an air shell with the color of the app's
+  atmosphere, and a switch for what the camera sees: the planet, only its light and
+  reflections, or a hole in its shape. A Star Sky button gives the scene a starry world.
 
 ### Changed
 
@@ -23,6 +27,7 @@ behaviour).
 
 - Exported maps match the planet in the app. They were its mirror image, with north and
   south swapped. Export again if you set up a scene from the app's view.
+- JUPITER's color map no longer stops an export with an error
 - Blender add-on: Import Planet left out albedo, roughness, ambient occlusion and water
   mask, because it looked for them under old file names
 - Blender add-on: clouds no longer turn the planet black in EEVEE of Blender 4.1

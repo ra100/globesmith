@@ -29,6 +29,27 @@ Material Preview and Rendered viewports show the maps; Solid does not.
 - The settings of the planet are in the custom property `planetgen_planet` of
   `Planet Gen Planet`: the content of a planet file, which the app can load.
 
+### Light
+
+The planet lights your scene in Cycles, with light that bounces off its ground and
+clouds, reflections, city lights and lava.
+
+- `Planet Gen Sun` has the direction, color and size of the app's star. It follows
+  when you turn the planet in the app, and the air follows the lamp, so you can also
+  turn the lamp by hand until the app's light changes again. Its strength stays yours.
+- `Planet Gen Air` adds the atmosphere's color: the blue edge by day, the red one at
+  dusk, the haze of TITAN. It is made for cameras and objects above the air. EEVEE
+  shows it only roughly.
+- **Camera Sees** sets what the camera gets: **Planet**; **Light**, where the planet
+  is invisible but still lights and reflects; or **Cut Out**, which also leaves a hole
+  in its shape, to put a planet from another render there (turn on Render Properties >
+  Film > Transparent).
+- **Star Sky** gives the scene a world of stars. The camera and reflections see them,
+  but they cast no light. An orthographic camera shows none.
+
+The planet has a radius of 1, so a camera close to it needs a small Clip Start, such
+as 0.001.
+
 The app listens on this computer only, and the add-on proves itself with a key from a
 file that only your user can read (`~/.cache/planet-gen/blender-link.json`, on Windows
 `%LOCALAPPDATA%\planet-gen`). One Blender can be connected at a time.

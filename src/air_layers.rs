@@ -46,7 +46,7 @@ fn ramp(low: f32, high: f32, value: f32) -> f32 {
 }
 
 /// Global haze of the planet, as the preview draws it.
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct Haze {
     pub opacity: f32,
     /// 0 = sulphuric acid, 1 = organic smog.
@@ -61,11 +61,16 @@ impl Haze {
             .1
     }
 
+    /// Straight down.
+    pub(crate) fn optical_depth(self) -> f32 {
+        -(1.0 - 0.9975 * self.opacity.clamp(0.0, 1.0)).ln()
+    }
+
     /// E-folding height and the radius where a ray past the edge crosses
     /// optical depth one, in planet radii: `haze_scale_height` and
     /// `haze_top_radius` in the preview shader.
-    fn shape(self, scale_height: f32) -> (f32, f32) {
-        let depth = -(1.0 - 0.9975 * self.opacity.clamp(0.0, 1.0)).ln();
+    pub(crate) fn shape(self, scale_height: f32) -> (f32, f32) {
+        let depth = self.optical_depth();
         let height = scale_height * (0.35 + (2.4 - 0.35) * self.tint);
         let tangent = depth * (std::f32::consts::TAU / height).sqrt();
         (height, 1.0 + height * tangent.max(1.0).ln())

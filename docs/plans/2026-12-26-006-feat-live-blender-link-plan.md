@@ -32,3 +32,21 @@ All exports now start at -y.
 
 Planets whose air is too thin for weather clouds (`scene::has_clouds`) get no cloud
 maps, as in the preview, and the cloud shell is hidden.
+
+## Step 2: light from the planet
+
+| Part | Choice | Why |
+|---|---|---|
+| Sun | The app sends direction, color and size of the star; the lamp's strength is set only when it is created | Turning the planet in the app needs no new maps; exposure belongs to the scene |
+| Air | A sphere a little above the ground. Its light and transmittance come from a picture (`atmosphere/shell.rs`) by path through the air and height of the star | The app's own colors at any resolution and from any side, without a noisy volume |
+| Where the star stands | The shell reads the lamp's turn, color and strength with drivers | The air follows a lamp turned by hand |
+| Hidden globe | The planet itself, without camera visibility | In Cycles it still lights and reflects, with the right parallax for a ship near it; no second copy to keep up to date |
+| Cut out | A holdout copy that only the camera sees | The planet can come from another render, and still covers what is behind it |
+| Stars | A procedural world that only camera and reflections see | No picture to ship, sharp at any size, no noise from sampling it |
+
+The thin layers high in the air (airglow, night-shining clouds) and auroras are not in
+the shell; they belong to the final render of step 5. Views from inside the air are not
+covered either. EEVEE draws the shell roughly.
+
+JUPITER's albedo came out up to 1.0004, which stopped its export; the map is now
+clamped.
