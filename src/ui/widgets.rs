@@ -610,6 +610,24 @@ pub fn callout(ui: &mut egui::Ui, glyph: &str, text: &str, color: Color32) {
         });
 }
 
+/// Dims what a camera leaves out of the square viewport `rect`. `frame` is the
+/// width and height of its picture, from 0 to 1.
+pub fn outside_frame(ui: &egui::Ui, rect: egui::Rect, frame: [f32; 2]) {
+    let inner = egui::Rect::from_center_size(rect.center(), rect.size() * egui::Vec2::from(frame));
+    let dim = Color32::from_black_alpha(150);
+    for outside in [
+        egui::Rect::from_min_max(rect.min, egui::pos2(rect.max.x, inner.min.y)),
+        egui::Rect::from_min_max(egui::pos2(rect.min.x, inner.max.y), rect.max),
+        egui::Rect::from_min_max(rect.min, egui::pos2(inner.min.x, rect.max.y)),
+        egui::Rect::from_min_max(egui::pos2(inner.max.x, rect.min.y), rect.max),
+    ] {
+        ui.painter().rect_filled(outside, 0.0, dim);
+    }
+    let edge = Stroke::new(1.0_f32, theme::EDGE);
+    ui.painter()
+        .rect_stroke(inner, 0.0, edge, egui::StrokeKind::Inside);
+}
+
 /// Floating HUD chip anchored inside `anchor_rect` (elevated, non-interactive).
 ///
 /// `anchor_rect` must be the viewport canvas rect: an `Area` anchor resolves

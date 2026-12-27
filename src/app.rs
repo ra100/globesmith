@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::bridge::{Bridge, LinkStatus};
+use crate::bridge::{Bridge, Framed, LinkStatus};
 use crate::camera;
 use crate::cloud_synthesis::{
     CloudSynthesisGpu, DEFAULT_STORM_INTENSITY, StormObstacle, storm_obstacle,
@@ -224,6 +224,9 @@ pub struct PlanetGenApp {
     /// Live link to Blender; `None` when it could not start.
     #[cfg(not(target_arch = "wasm32"))]
     bridge: Option<Bridge>,
+    /// Blender's camera, while the viewport follows it.
+    #[cfg(not(target_arch = "wasm32"))]
+    blender_camera: Option<Framed>,
     export_status: String,
     export_progress: f32,
     /// Step labels from the export's plan, in run order.
@@ -322,6 +325,8 @@ impl PlanetGenApp {
             bridge: Bridge::start(&cc.egui_ctx, river_meshes.clone())
                 .inspect_err(|error| log::warn!("no live link to Blender: {error}"))
                 .ok(),
+            #[cfg(not(target_arch = "wasm32"))]
+            blender_camera: None,
             gpu,
             preview_renderer,
             terrain_compute,
@@ -482,7 +487,26 @@ impl PlanetGenApp {
             .weather
             .as_ref()
             .and_then(WeatherLifecycle::front_snapshot);
-        scene::preview_uniforms(&self.collect_settings(), &self.derived, weather_snapshot)
+        let settings = self.collect_settings();
+        #[cfg_attr(
+            target_arch = "wasm32",
+            expect(unused_mut, reason = "no link to Blender")
+        )]
+        let mut uniforms = scene::preview_uniforms(&settings, &self.derived, weather_snapshot);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(Framed { camera, star, .. }) = &self.blender_camera {
+            scene::look_through(&mut uniforms, &settings, camera, *star);
+        }
+        uniforms
+    }
+
+    /// The part of the viewport that Blender's camera frames, while the viewport
+    /// follows it: width and height from 0 to 1.
+    fn blender_frame(&self) -> Option<[f32; 2]> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.blender_camera.map(|framed| framed.frame);
+        #[cfg(target_arch = "wasm32")]
+        None
     }
 
     fn terrain_params(&self) -> TerrainGenerationParams {
@@ -2080,6 +2104,11 @@ impl PlanetGenApp {
         let Some(bridge) = &self.bridge else {
             return;
         };
+        let camera = bridge.camera();
+        if self.blender_camera != camera {
+            self.blender_camera = camera;
+            self.needs_render = true;
+        }
         let steps = bridge.take_history_steps();
         if let Some(edited) = bridge.take_edited() {
             let now = self.collect_settings();
@@ -3882,6 +3911,11 @@ if self.advanced_controls {                        widgets::instrument_row(
                 },
             );
         }
+        let view = if self.blender_frame().is_some() {
+            "BLENDER'S CAMERA".to_owned()
+        } else {
+            format!("ZOOM {:.0}%", self.zoom * 100.0)
+        };
         widgets::hud_chip(
             ctx,
             egui::Id::new("hud_zoom"),
@@ -3889,12 +3923,11 @@ if self.advanced_controls {                        widgets::instrument_row(
             egui::Align2::RIGHT_BOTTOM,
             16.0,
             |ui| {
-                ui.label(
-                    RichText::new(format!("ZOOM {:.0}%", self.zoom * 100.0))
-                        .monospace()
-                        .size(10.5)
-                        .color(theme::TEXT_DIM),
-                );
+                let text = RichText::new(view)
+                    .monospace()
+                    .size(10.5)
+                    .color(theme::TEXT_DIM);
+                ui.add(egui::Label::new(text).extend());
             },
         );
     }
@@ -4077,6 +4110,14 @@ impl eframe::App for PlanetGenApp {
                         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                         egui::Color32::WHITE,
                     );
+
+                    if let Some(frame) = self.blender_frame() {
+                        widgets::outside_frame(ui, rect, frame);
+                        response.on_hover_text(
+                            "Blender's camera sets this view. For your own, set App View in Blender's Planet Gen panel to Own",
+                        );
+                        return;
+                    }
 
                     // Left-drag: rotate planet.
                     if response.dragged_by(egui::PointerButton::Primary) {

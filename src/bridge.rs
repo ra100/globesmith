@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::atmosphere::Table;
 use crate::atmosphere::shell::Shell;
+use crate::camera::Placed;
 use crate::export::{self, ExportConfig, ExportLayers, ExportProgress};
 use crate::gpu::GpuContext;
 use crate::openexr_writer::AtomicScanlineExrWriter;
@@ -33,7 +34,7 @@ use crate::weather::DEFAULT_WEATHER_RESOLUTION;
 /// Heights of the maps that Blender can ask for; the first is the quick one.
 pub const SIZES: [u32; 3] = [1024, 2048, 4096];
 /// Raised when an add-on for the former version cannot talk to the app.
-const PROTOCOL: u32 = 3;
+const PROTOCOL: u32 = 4;
 const FOLDER_PREFIX: &str = "planet-gen-live-";
 const LONGEST_LINE: u64 = 4096;
 /// New maps are made once a setting has not moved in Blender for this long.
@@ -71,6 +72,73 @@ struct Request {
     edit: Option<Edit>,
     /// Steps to redo in the app, or to undo if negative.
     history: Option<i32>,
+    camera: Option<Camera>,
+}
+
+/// The view that the app shows.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Camera {
+    /// Its own.
+    Own,
+    Linked(LinkedCamera),
+}
+
+/// Blender's camera. Vectors are in the frame of the maps, as for [`Sun`].
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+struct LinkedCamera {
+    /// From the planet's centre, in planet radii.
+    place: [f32; 3],
+    right: [f32; 3],
+    up: [f32; 3],
+    /// Away from what it looks at.
+    back: [f32; 3],
+    /// Tangents of half the angles that the picture spans across and down, or
+    /// half its sides in planet radii if the rays are `parallel`.
+    half: [f32; 2],
+    parallel: bool,
+    /// Unit vector to Blender's sun, which can be turned by hand, or stay behind
+    /// when the planet is turned.
+    sun: Option<[f32; 3]>,
+}
+
+/// Blender's camera for the app's view, and the part of the square view that it
+/// frames: width and height from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Framed {
+    pub camera: Placed,
+    /// Unit vector to the star in the planet's frame, if Blender has one.
+    pub star: Option<[f32; 3]>,
+    pub frame: [f32; 2],
+}
+
+impl LinkedCamera {
+    /// None for numbers that make no picture.
+    fn framed(&self) -> Option<Framed> {
+        let half_width = self.half[0].max(self.half[1]);
+        let is_sound = [self.place, self.right, self.up, self.back]
+            .as_flattened()
+            .iter()
+            .chain(&self.half)
+            .chain(self.sun.iter().flatten())
+            .all(|number| number.is_finite())
+            && self.half[0].min(self.half[1]) > 0.0;
+        let planet = |[x, y, z]: [f32; 3]| [x, -y, z];
+        is_sound.then(|| Framed {
+            camera: Placed {
+                place: planet(self.place),
+                axes: [
+                    planet(self.right),
+                    planet(self.up.map(|c| -c)),
+                    planet(self.back),
+                ],
+                half_width,
+                parallel: self.parallel,
+            },
+            star: self.sun.map(planet),
+            frame: self.half.map(|half| half / half_width),
+        })
+    }
 }
 
 /// Settings changed in Blender.
@@ -194,6 +262,7 @@ struct State {
     edited_at: Option<Instant>,
     /// Steps that Blender wants the app to redo, or to undo if negative.
     history: i32,
+    camera: Option<Framed>,
     /// Counts the planets shown, so that a client knows which one it has.
     revision: u64,
     size: u32,
@@ -331,6 +400,7 @@ impl Bridge {
                 edited: None,
                 edited_at: None,
                 history: 0,
+                camera: None,
                 revision: 0,
                 size: SIZES[0],
                 connected: false,
@@ -396,6 +466,11 @@ impl Bridge {
     /// Steps that Blender wants redone since the last call, or undone if negative.
     pub fn take_history_steps(&self) -> i32 {
         std::mem::take(&mut self.shared.state().history)
+    }
+
+    /// Blender's camera, while the app's view is to follow it.
+    pub fn camera(&self) -> Option<Framed> {
+        self.shared.state().camera
     }
 
     /// While a setting moves in Blender: the time until it may count as let go.
@@ -558,14 +633,16 @@ fn serve(
             while let Ok(Some(request)) = read_request(&mut reader) {
                 apply(&mut shared.state(), &request);
                 shared.changed.notify_all();
-                if request.edit.is_some() || request.history.is_some() {
+                if request.edit.is_some() || request.history.is_some() || request.camera.is_some() {
                     shared.repaint.request_repaint();
                 }
             }
             let mut state = shared.state();
             state.connected = false;
+            state.camera = None;
             state.drop_work();
             shared.changed.notify_all();
+            shared.repaint.request_repaint();
         });
         scope.spawn(|| {
             if let Err(error) = send_scene_while_connected(shared, &folder, &client) {
@@ -600,6 +677,12 @@ fn apply(state: &mut State, request: &Request) {
         log::warn!("a change from Blender is left out: {error}");
     }
     state.history += request.history.unwrap_or(0);
+    if let Some(camera) = &request.camera {
+        state.camera = match camera {
+            Camera::Own => None,
+            Camera::Linked(linked) => linked.framed(),
+        };
+    }
 }
 
 fn controls() -> Controls {
@@ -1101,6 +1184,29 @@ mod tests {
 
         client.send(r#"{"edit":{"number":3,"preset":"MARS"}}"#);
         assert_eq!(client.next_of("settings")["values"]["dichotomy"], 1.0);
+
+        let camera = r#"{"camera":{"linked":{"place":[0,3,0],"right":[1,0,0],"up":[0,0,-1],
+            "back":[0,1,0],"half":[0.5,0.25],"parallel":false,"sun":[0,1,0]}}}"#;
+        client.send(&camera.replace('\n', ""));
+        while bridge.camera().is_none() {
+            std::thread::yield_now();
+        }
+        let Framed {
+            camera,
+            star,
+            frame,
+        } = bridge.camera().expect("a camera");
+        assert_eq!(star, Some([0.0, -1.0, 0.0]));
+        // The preview has y pointing down.
+        assert_eq!(
+            camera.axes,
+            [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]
+        );
+        assert_eq!((camera.place, frame), ([0.0, -3.0, 0.0], [1.0, 0.5]));
+        client.send(r#"{"camera":"own"}"#);
+        while bridge.camera().is_some() {
+            std::thread::yield_now();
+        }
         client.send(r#"{"history":-1}"#);
         while bridge.take_history_steps() != -1 {
             std::thread::yield_now();

@@ -537,6 +537,26 @@ pub fn preview_uniforms(
     }
 }
 
+/// Lets `uniforms` see the planet through `placed` instead of the view of
+/// `file`. `star` is the unit vector to the star in the planet's frame; without
+/// it the star stays over the same ground.
+pub fn look_through(
+    uniforms: &mut PreviewUniforms,
+    file: &PlanetFile,
+    placed: &camera::Placed,
+    star: Option<[f32; 3]>,
+) {
+    let camera::Aimed { rotation, camera } = placed.aimed(uniforms.atmosphere_height);
+    let star = star.unwrap_or_else(|| star_direction(file));
+    for (column, axis) in uniforms.rotation.iter_mut().zip(rotation) {
+        column[..3].copy_from_slice(&axis);
+    }
+    uniforms.light_dir = rotation.map(|axis| axis.iter().zip(star).map(|(a, b)| a * b).sum());
+    uniforms.camera_distance = camera.distance;
+    uniforms.zoom = camera.zoom;
+    [uniforms.pan_x, uniforms.pan_y] = camera.pan;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -569,6 +589,28 @@ mod tests {
             ..PlanetFile::default()
         };
         assert_eq!(star_direction(&file), [0.0, 0.0, -1.0]);
+    }
+
+    #[test]
+    fn another_camera_leaves_the_star_over_the_same_ground() {
+        let file = PlanetFile::default();
+        let mut uniforms = preview_uniforms(&file, &derived(&file), None);
+        let placed = camera::Placed {
+            place: [0.0, 2.0, 0.0],
+            axes: [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            half_width: 0.4,
+            parallel: false,
+        };
+        look_through(&mut uniforms, &file, &placed, None);
+        let star = star_direction(&file);
+        for (axis, expected) in star.iter().enumerate() {
+            let seen: f32 = (0..3)
+                .map(|i| uniforms.rotation[i][axis] * uniforms.light_dir[i])
+                .sum();
+            assert!((seen - expected).abs() < 1.0e-5, "{seen} {expected}");
+        }
+        assert_eq!(uniforms.camera_distance, 2.0);
+        assert_eq!(uniforms.rotation[2][..3], [0.0, 1.0, 0.0]);
     }
 
     fn controls(preset: &str) -> PlateControls {

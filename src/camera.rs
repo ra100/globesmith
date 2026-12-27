@@ -94,6 +94,82 @@ impl Camera {
     }
 }
 
+/// A camera anywhere around the planet, as another program places it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed {
+    /// From the planet's centre in planet radii, in the planet's frame.
+    pub place: [f32; 3],
+    /// Unit vectors in the planet's frame: right, down and back in the picture.
+    pub axes: [[f32; 3]; 3],
+    /// Tangent of half the angle that the picture's longer side spans, or half
+    /// that side in planet radii if the rays are `parallel`.
+    pub half_width: f32,
+    pub parallel: bool,
+}
+
+/// The preview's turn of the planet and its camera, for a [`Placed`] one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Aimed {
+    /// The view's axes in the planet's frame.
+    pub rotation: [[f32; 3]; 3],
+    pub camera: Camera,
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+impl Placed {
+    /// Closest that a camera may come to the ground, in planet radii.
+    const LOWEST: f32 = 0.02;
+    /// A camera that looks further away from the planet than this sees none of
+    /// it, and is aimed here: the cosine of the angle to the planet's centre.
+    const LEAST_TOWARD: f32 = 0.05;
+
+    /// The camera, lifted over the air if it stands lower.
+    pub fn aimed(&self, air_height: f32) -> Aimed {
+        // The preview keeps the planet's edge at 0.85 of the way to the border.
+        let zoom_of = |unit: f32| unit / (0.85 * self.half_width.max(1.0e-5));
+        let on_axes = |v| self.axes.map(|axis| dot(axis, v));
+        if self.parallel {
+            let zoom = zoom_of(1.0);
+            let [x, y, _] = on_axes(self.place);
+            return Aimed {
+                rotation: self.axes,
+                camera: Camera {
+                    distance: 0.0,
+                    zoom,
+                    pan: [-x * zoom, -y * zoom],
+                },
+            };
+        }
+        let length = dot(self.place, self.place).sqrt();
+        let above = if length > 1.0e-6 {
+            self.place.map(|c| c / length)
+        } else {
+            self.axes[2]
+        };
+        let mut camera = Camera {
+            distance: length.max(1.0 + air_height.max(Self::LOWEST)),
+            zoom: 1.0,
+            pan: [0.0; 2],
+        };
+        // The way out from the planet, as the camera sees it. The preview's view
+        // has it for its z axis, turned the least way from the camera's own.
+        let [x, y, z] = on_axes(above);
+        let out = normalize([x, y, z.max(Self::LEAST_TOWARD)]);
+        let turn = turned_axes(out);
+        let rotation = turn.map(|column| {
+            std::array::from_fn(|i| (0..3).map(|axis| self.axes[axis][i] * column[axis]).sum())
+        });
+        let tangent = camera.edge_tangent();
+        // `scale` with this aim: the tangent over the length of (x / z, y / z, 1).
+        camera.zoom = zoom_of(tangent * out[2]);
+        camera.pan = [out[0], out[1]].map(|side| -side / out[2] / tangent * camera.zoom);
+        Aimed { rotation, camera }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,6 +205,79 @@ mod tests {
             }
             assert!((scale - 1.0).abs() < 2.0e-3, "{scale}");
         }
+    }
+
+    /// Where the ray of `placed` through a place in the picture meets the ground.
+    fn hit(placed: &Placed, place: [f32; 2]) -> Option<[f32; 3]> {
+        let [u, v] = place.map(|p| (p - 0.5) * 2.0 * placed.half_width);
+        let [right, down, back] = placed.axes;
+        let side = |i: usize| right[i] * u + down[i] * v;
+        let (start, ray): ([f32; 3], [f32; 3]) = if placed.parallel {
+            (
+                std::array::from_fn(|i| placed.place[i] + side(i)),
+                back.map(|c| -c),
+            )
+        } else {
+            (
+                placed.place,
+                normalize(std::array::from_fn(|i| side(i) - back[i])),
+            )
+        };
+        let along = -dot(start, ray);
+        let rest = 1.0 - (dot(start, start) - along * along);
+        (rest > 0.0 && along > 0.0)
+            .then(|| std::array::from_fn(|i| start[i] + ray[i] * (along - rest.sqrt())))
+    }
+
+    #[test]
+    fn a_placed_camera_sees_the_same_ground() {
+        let back = normalize([0.35, -0.5, 0.8]);
+        let right = normalize([0.8, 0.3, -0.1625]);
+        let [a, b, c] = back;
+        let [x, y, z] = right;
+        let down = [b * z - c * y, c * x - a * z, a * y - b * x];
+        let far = back.map(|c| c * 4.0);
+        let aside: [f32; 3] = std::array::from_fn(|i| back[i] * 1.2 + right[i] * 0.35);
+        for (place, half_width, parallel) in [
+            (far, 0.4, false),
+            (aside, 0.7, false),
+            (aside, 0.05, false),
+            (aside, 1.3, true),
+        ] {
+            let placed = Placed {
+                place,
+                axes: [right, down, back],
+                half_width,
+                parallel,
+            };
+            let Aimed { rotation, camera } = placed.aimed(0.01);
+            let mut seen = 0;
+            for spot in [[0.5, 0.5], [0.3, 0.45], [0.62, 0.8], [0.05, 0.1]] {
+                let ground = camera.ground_at(spot).map(|(ground, _)| ground);
+                let expected = hit(&placed, spot);
+                assert_eq!(ground.is_some(), expected.is_some(), "{placed:?} {spot:?}");
+                let (Some(ground), Some(expected)) = (ground, expected) else {
+                    continue;
+                };
+                seen += 1;
+                for i in 0..3 {
+                    let turned: f32 = (0..3).map(|axis| rotation[axis][i] * ground[axis]).sum();
+                    assert!((turned - expected[i]).abs() < 2.0e-3, "{placed:?} {spot:?}");
+                }
+            }
+            assert!(seen > 0, "{placed:?}");
+        }
+    }
+
+    #[test]
+    fn a_camera_in_the_air_is_lifted_over_it() {
+        let placed = Placed {
+            place: [0.0, 0.0, 1.001],
+            axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            half_width: 0.5,
+            parallel: false,
+        };
+        assert_eq!(placed.aimed(0.03).camera.distance, 1.03);
     }
 
     #[test]

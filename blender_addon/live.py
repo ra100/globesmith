@@ -21,7 +21,7 @@ from bpy.app.handlers import persistent
 
 from . import air, cloud_bridge, controls
 
-PROTOCOL = 3
+PROTOCOL = 4
 SIZES = (
     ("1024", "1K", "Quick maps, 2048 x 1024"),
     ("2048", "2K", "4096 x 2048"),
@@ -31,6 +31,11 @@ VIEWS = (
     ("SHOWN", "Planet", "The camera sees the planet"),
     ("LIGHT", "Light", "The camera does not see the planet, only its light, reflections and shadow on other objects"),
     ("CUTOUT", "Cut Out", "As Light, and the planet leaves a transparent hole where it hides other objects"),
+)
+APP_VIEWS = (
+    ("OWN", "Own", "The app keeps its own view"),
+    ("CAMERA", "Camera", "The app looks through the scene's camera"),
+    ("VIEWPORT", "Viewport", "The app looks as the largest 3D viewport does"),
 )
 IMAGE_PREFIX = "PlanetGen Live "
 # Added to the name of a map that was replaced.
@@ -53,6 +58,8 @@ SURFACE_MAPS = (
 )
 KM_PER_HEIGHT_UNIT = 5.0
 POLL_SECONDS = 0.1
+# While the app follows a camera.
+FOLLOWED_SECONDS = 1.0 / 30.0
 GREETING_SECONDS = 5.0
 
 
@@ -86,6 +93,8 @@ class Link:
         self.light = None
         # Counts the changes of settings sent.
         self.edits = 0
+        # The camera that the app has.
+        self.camera = "own"
         self.send({"key": address["key"], "size": size})
 
     def send(self, message):
@@ -175,6 +184,81 @@ def _rendering():
     return bpy.app.is_job_running("RENDER") or bpy.app.is_job_running("OBJECT_BAKE")
 
 
+def _viewport():
+    """The view of the largest 3D viewport."""
+    areas = [
+        area
+        for manager in bpy.data.window_managers
+        for window in manager.windows
+        for area in window.screen.areas
+        if area.type == "VIEW_3D"
+    ]
+    if not areas:
+        return None
+    area = max(areas, key=lambda area: area.width * area.height)
+    return area.spaces.active.region_3d
+
+
+def _scene():
+    """The scene of the first window; a timer has no context to rely on."""
+    for manager in bpy.data.window_managers:
+        for window in manager.windows:
+            return window.scene
+    return bpy.context.scene
+
+
+def _followed_camera(scene):
+    """Turn and place of the camera that the app is to look through, its projection,
+    and whether its rays are parallel. None if there is no such camera."""
+    view = scene.planetgen_live_camera
+    if view == "VIEWPORT":
+        region = _viewport()
+        if region is None:
+            return None
+        if region.view_perspective != "CAMERA":
+            return region.view_matrix.inverted(), region.window_matrix, not region.is_perspective
+    camera = scene.camera
+    if view == "OWN" or camera is None or camera.type != "CAMERA":
+        return None
+    render = scene.render
+    projection = camera.calc_matrix_camera(
+        bpy.context.evaluated_depsgraph_get(),
+        x=render.resolution_x,
+        y=render.resolution_y,
+        scale_x=render.pixel_aspect_x,
+        scale_y=render.pixel_aspect_y,
+    )
+    return camera.matrix_world.copy(), projection, camera.data.type == "ORTHO"
+
+
+def _camera_message():
+    """The followed camera as the app wants it, in the frame of the planet's maps."""
+    planet = bpy.data.objects.get(PLANET)
+    found = _followed_camera(_scene()) if planet is not None else None
+    if found is None:
+        return "own"
+    turn, projection, parallel = found
+    try:
+        to_planet = planet.matrix_world.inverted()
+    except ValueError:
+        # A planet scaled to nothing.
+        return "own"
+    # In planet radii per unit of the scene.
+    scale = to_planet.to_scale().x if parallel else 1.0
+    turn = to_planet @ turn
+    axes = [turn.col[axis].to_3d() for axis in range(3)]
+    vectors = dict(zip(("right", "up", "back"), (axis.normalized() for axis in axes)))
+    vectors["place"] = turn.translation
+    lamp = bpy.data.objects.get(air.SUN)
+    if lamp is not None:
+        vectors["sun"] = (to_planet @ lamp.matrix_world).col[2].to_3d().normalized()
+    # Blender's z is up, the maps' y.
+    message = {name: [vector.x, vector.z, -vector.y] for name, vector in vectors.items()}
+    message["half"] = [scale / projection[0][0], scale / projection[1][1]]
+    message["parallel"] = parallel
+    return {"linked": message}
+
+
 def poll():
     """Handles what the app sent. Runs on Blender's timer until disconnected."""
     if _link is None:
@@ -188,6 +272,11 @@ def poll():
             message = controls.take_message(_link.edits + 1)
             _link.edits += "edit" in message
             _link.send(message)
+        # The scene moves on its own while an animation is rendered.
+        camera = _link.camera if busy else _camera_message()
+        if camera != _link.camera and _link.welcome:
+            _link.camera = camera
+            _link.send({"camera": camera})
         for message in _link.messages():
             _handle(message)
         if not _link.welcome and time.monotonic() - _link.since > GREETING_SECONDS:
@@ -207,7 +296,7 @@ def poll():
     except RuntimeError as error:
         # Blender could not read a map; the next change brings new ones.
         _set_status("Could not load the maps: {}".format(error))
-    return POLL_SECONDS
+    return POLL_SECONDS if _link.camera == "own" else FOLLOWED_SECONDS
 
 
 def _handle(message):

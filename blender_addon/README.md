@@ -39,7 +39,19 @@ app moves the sliders here.
 - Grey settings do nothing on this planet, such as continents on MARS.
 - The two arrows next to Presets undo and redo in the app, where a whole drag is one
   step. Blender's own Undo does not change the planet.
-- Gas mix, rings, auroras and camera are only in the app.
+- Gas mix, rings and auroras are only in the app.
+
+### Camera
+
+**App View** sets whose view the app shows: its **Own**, the scene's **Camera**, or the
+largest 3D **Viewport**. The app follows while the camera moves, also during playback, and
+dims what the camera leaves out of its square picture.
+
+- Use it to see the app's sharp close-ups for a shot that is set up in Blender. Moving,
+  turning or scaling the planet in Blender counts too.
+- The camera stays above the air: a lower one is lifted. Lens shift and depth of field are
+  left out, and panoramic cameras are drawn with their ordinary lens.
+- The app lights the planet from where `Planet Gen Sun` stands, also if you turned it.
 
 ### Light
 
