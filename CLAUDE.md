@@ -12,7 +12,7 @@ Planet Gen is a GPU-accelerated procedural planet generator built with Rust + wg
 - **Shaders:** WGSL (compute + fragment)
 - **Build:** `cargo build` / `cargo run`
 - **Browser build:** `trunk build --release` (WebGPU + WebAssembly, published to GitHub Pages)
-- **Tests:** `cargo test --lib`
+- **Tests:** `cargo test --lib`; for the Blender compositor `blender --background --factory-startup --python scripts/test_render_layers.py` (not in CI)
 
 ## Repository Structure
 
