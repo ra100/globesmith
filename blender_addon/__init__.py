@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Planet Gen Importer",
     "author": "Planet Gen",
-    "version": (1, 6, 0),
+    "version": (1, 7, 0),
     "blender": (4, 1, 0),
     "location": "View3D > Sidebar > Planet Gen",
     "description": "Follow the planet in the running Planet Gen app, or import its exported textures",
@@ -11,7 +11,7 @@ bl_info = {
 import bpy
 import os
 
-from . import air, cloud_bridge, controls, layers, live
+from . import air, cloud_bridge, controls, layers, live, live_view
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
@@ -432,6 +432,12 @@ class PLANETGEN_PT_panel(bpy.types.Panel):
             column = layout.column(align=True)
             column.label(text="Camera Sees")
             column.row(align=True).prop(scene, "planetgen_live_view", expand=True)
+            problem = live_view.problem()
+            row = column.row()
+            row.enabled = problem is None
+            row.prop(scene, "planetgen_live_draw")
+            if problem is not None:
+                column.label(text=problem, icon="INFO")
             column = layout.column(align=True)
             column.label(text="App View")
             column.row(align=True).prop(scene, "planetgen_live_camera", expand=True)
@@ -548,6 +554,12 @@ def register():
         items=live.VIEWS,
         update=lambda scene, _context: live.set_view(scene.planetgen_live_view),
     )
+    bpy.types.Scene.planetgen_live_draw = BoolProperty(
+        name="App's Look in Viewport",
+        description="Rendered and material preview viewports draw the planet with the app's own shader "
+        "instead of its maps. The maps still light the scene, and renders use them",
+        default=True,
+    )
     bpy.types.Scene.planetgen_live_camera = EnumProperty(
         name="App View",
         description="Whose view the Planet Gen app shows",
@@ -573,6 +585,7 @@ def unregister():
     controls.unregister()
     del bpy.types.Scene.planetgen_live_size
     del bpy.types.Scene.planetgen_live_view
+    del bpy.types.Scene.planetgen_live_draw
     del bpy.types.Scene.planetgen_live_camera
     del bpy.types.Scene.planetgen_layers_dir
     del bpy.types.Scene.planetgen_layers_sky

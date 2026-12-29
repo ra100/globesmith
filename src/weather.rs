@@ -281,7 +281,7 @@ pub struct TracerValidationTrace {
     pub spin_resolution: u32,
 }
 
-fn read_weather_cube_texture(
+pub(crate) fn read_weather_cube_texture(
     gpu: &GpuContext,
     texture: &wgpu::Texture,
     resolution: u32,

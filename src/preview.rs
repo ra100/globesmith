@@ -671,6 +671,17 @@ impl CloudColumns {
             .unwrap_or(1.0 / 8.0);
         (size as f32 * share).ceil() as u32 + 1
     }
+
+    /// The same view with a wider frame around it.
+    fn wider(uniforms: &PreviewUniforms, size: u32, margin: u32) -> PreviewUniforms {
+        let shrink = size as f32 / (size + 2 * margin) as f32;
+        PreviewUniforms {
+            zoom: uniforms.zoom * shrink,
+            pan_x: uniforms.pan_x * shrink,
+            pan_y: uniforms.pan_y * shrink,
+            ..*uniforms
+        }
+    }
 }
 
 /// What the kept cloud columns were drawn from.
@@ -769,6 +780,37 @@ pub enum Compiled {
     Everything,
 }
 
+/// The planet's shader with everything that it shares with others.
+fn shader_source(samples: u32, synthesis_source: &str) -> String {
+    let cloud_density = include_str!("shaders/cloud_density.wgsl");
+    let preview_shader = include_str!("shaders/preview_cubemap.wgsl").replace(
+        "const CLOUD_RAY_SAMPLES: u32 = 8u;",
+        &format!("const CLOUD_RAY_SAMPLES: u32 = {samples}u;"),
+    );
+    // Every texture here has a single mip level, so implicit-LOD sampling
+    // inside non-uniform branches is well defined. Browsers (Tint) reject
+    // it unless this rule is relaxed; naga already accepts it.
+    format!(
+        "diagnostic(off, derivative_uniformity);\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        include_str!("shaders/noise.wgsl"),
+        include_str!("shaders/climate.wgsl"),
+        include_str!("shaders/surface_material.wgsl"),
+        concat!(
+            include_str!("shaders/rocky.wgsl"),
+            "\n",
+            include_str!("shaders/giant.wgsl"),
+            "\n",
+            include_str!("shaders/plate_motion.wgsl"),
+            "\n",
+            include_str!("shaders/water_edges.wgsl")
+        ),
+        cloud_density,
+        include_str!("shaders/cloud_wind_fallback.wgsl"),
+        synthesis_source,
+        preview_shader,
+    )
+}
+
 pub struct PreviewRenderer {
     shader_source: Arc<str>,
     pipeline_layout: wgpu::PipelineLayout,
@@ -827,33 +869,7 @@ impl PreviewRenderer {
     }
 
     fn new_with_sources(gpu: &GpuContext, samples: u32, synthesis_source: &str) -> Self {
-        let cloud_density = include_str!("shaders/cloud_density.wgsl");
-        let preview_shader = include_str!("shaders/preview_cubemap.wgsl").replace(
-            "const CLOUD_RAY_SAMPLES: u32 = 8u;",
-            &format!("const CLOUD_RAY_SAMPLES: u32 = {samples}u;"),
-        );
-        // Every texture here has a single mip level, so implicit-LOD sampling
-        // inside non-uniform branches is well defined. Browsers (Tint) reject
-        // it unless this rule is relaxed; naga already accepts it.
-        let shader_source = format!(
-            "diagnostic(off, derivative_uniformity);\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
-            include_str!("shaders/noise.wgsl"),
-            include_str!("shaders/climate.wgsl"),
-            include_str!("shaders/surface_material.wgsl"),
-            concat!(
-                include_str!("shaders/rocky.wgsl"),
-                "\n",
-                include_str!("shaders/giant.wgsl"),
-                "\n",
-                include_str!("shaders/plate_motion.wgsl"),
-                "\n",
-                include_str!("shaders/water_edges.wgsl")
-            ),
-            cloud_density,
-            include_str!("shaders/cloud_wind_fallback.wgsl"),
-            synthesis_source,
-            preview_shader,
-        );
+        let shader_source = shader_source(samples, synthesis_source);
 
         let bind_group_layout =
             gpu.device
@@ -1153,11 +1169,7 @@ impl PreviewRenderer {
 
     /// Whether the picture shows synthesized clouds or their shadows.
     fn draws_cloud_columns(&self, uniforms: &PreviewUniforms) -> bool {
-        marches_clouds(uniforms)
-            && self.synthesizes_clouds.get()
-            && uniforms.cloud_coverage > 0.0
-            && uniforms.cloud_opacity > 0.0
-            && (uniforms.show_clouds > 0.0 || uniforms.show_cloud_shadows > 0.0)
+        marches_clouds(uniforms) && self.synthesizes_clouds.get() && shows_clouds(uniforms)
     }
 
     fn create_target(gpu: &GpuContext, size: u32) -> (wgpu::Texture, wgpu::TextureView) {
@@ -1494,14 +1506,7 @@ impl PreviewRenderer {
                 |(_, columns)| columns,
             );
             if !up_to_date {
-                // The same view with a wider frame around it.
-                let shrink = size as f32 / columns_size as f32;
-                let wider = PreviewUniforms {
-                    zoom: uniforms.zoom * shrink,
-                    pan_x: uniforms.pan_x * shrink,
-                    pan_y: uniforms.pan_y * shrink,
-                    ..*uniforms
-                };
+                let wider = CloudColumns::wider(uniforms, size, margin);
                 let mut pass =
                     columns.begin_level_pass(encoder, 0, timer.map(PassTimer::writes_beginning));
                 pass.set_pipeline(pipeline);
@@ -1933,9 +1938,96 @@ impl PreviewRenderer {
     }
 }
 
+/// Whether the picture has clouds or their shadows.
+fn shows_clouds(uniforms: &PreviewUniforms) -> bool {
+    uniforms.cloud_coverage > 0.0
+        && uniforms.cloud_opacity > 0.0
+        && (uniforms.show_clouds > 0.0 || uniforms.show_cloud_shadows > 0.0)
+}
+
 /// Whether the view of `uniforms` marches through the clouds.
 fn marches_clouds(uniforms: &PreviewUniforms) -> bool {
     matches!(uniforms.view_mode, 0 | 9)
+}
+
+/// The shader with its constants set for one kind of picture.
+fn specialized(shader_source: &str, view_mode: u32, parts: Parts, layers: bool) -> String {
+    let source = parts.apply(shader_source).replace(
+        "const VIEW: u32 = 0u;",
+        &format!("const VIEW: u32 = {view_mode}u;"),
+    );
+    if layers {
+        source.replace("const LAYERS: bool = false;", "const LAYERS: bool = true;")
+    } else {
+        source
+    }
+}
+
+/// What another program needs to draw the pictures of [`crate::layers`] with the
+/// planet's own shader.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod elsewhere {
+    use super::*;
+
+    /// Which version of the shader a planet needs.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct Version(Parts);
+
+    impl Version {
+        /// The shortest shader for the planet of `uniforms`: compiling holds up
+        /// the other program.
+        pub fn new(uniforms: &PreviewUniforms, synthesizes_clouds: bool) -> Self {
+            let clouds = shows_clouds(uniforms);
+            Self(Parts {
+                clouds,
+                cloud_columns: clouds && synthesizes_clouds,
+                ..Parts::without_clouds(uniforms)
+            })
+        }
+
+        /// Whether the cloud columns are drawn first, by a shader of their own.
+        pub fn draws_columns(self) -> bool {
+            self.0.cloud_columns
+        }
+
+        /// The shader with `fs_layers`.
+        pub fn planet_source(self) -> String {
+            specialized(&default_source(), 0, self.0, true)
+        }
+    }
+
+    /// The shader with `fs_cloud_columns`.
+    pub fn columns_source() -> String {
+        specialized(&default_source(), 0, Parts::ALL, false)
+    }
+
+    fn default_source() -> String {
+        shader_source(8, include_str!("shaders/cloud_synthesis.wgsl"))
+    }
+
+    /// Uniforms for one square view.
+    #[derive(Clone, Copy)]
+    pub struct ViewUniforms {
+        pub planet: PreviewUniforms,
+        pub columns: PreviewUniforms,
+        /// Pixels that the columns reach beyond each edge of the view.
+        pub margin: u32,
+    }
+
+    impl ViewUniforms {
+        pub fn new(uniforms: &PreviewUniforms, size: u32) -> Self {
+            let margin = CloudColumns::margin(uniforms, size);
+            Self {
+                planet: PreviewUniforms {
+                    cloud_column_margin: margin as f32,
+                    ..*uniforms
+                }
+                .aimed(),
+                columns: CloudColumns::wider(uniforms, size, margin).aimed(),
+                margin,
+            }
+        }
+    }
 }
 
 fn create_pipeline(
@@ -1971,13 +2063,7 @@ fn create_pipeline(
             write_mask: wgpu::ColorWrites::ALL,
         })
     });
-    let mut source = parts.apply(shader_source).replace(
-        "const VIEW: u32 = 0u;",
-        &format!("const VIEW: u32 = {view_mode}u;"),
-    );
-    if layers {
-        source = source.replace("const LAYERS: bool = false;", "const LAYERS: bool = true;");
-    }
+    let source = specialized(shader_source, view_mode, parts, layers);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("preview cubemap shader"),
         source: wgpu::ShaderSource::Wgsl(source.into()),

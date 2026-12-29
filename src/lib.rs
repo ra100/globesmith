@@ -3,6 +3,8 @@ pub mod app;
 pub mod atmosphere;
 pub mod aurora;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod blender_shader;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod bridge;
 pub mod camera;
 pub mod climate;
@@ -14,6 +16,8 @@ pub mod export;
 pub mod export_staging;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod exr_memory;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fields;
 pub mod gases;
 pub mod gpu;
 pub mod gullies;

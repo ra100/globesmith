@@ -24,20 +24,19 @@
 //! `--time FRAMES` also prints the GPU time of the app's frames, turning (the
 //! clouds are drawn anew) and with only the light moving (they are kept).
 
-use planet_gen::task::Pacer;
+use std::sync::atomic::AtomicBool;
+
 use planet_gen::{
-    cloud_synthesis::weather_systems_with_storms,
     export::{self, ExportConfig, ExportLayers, ExportProgress},
+    fields::{Ground, Weather, weather_systems},
     gpu::{GpuContext, PassTimer, SubmittedWork},
     planet_file::{self, PlanetFile},
     presets,
     preview::{PreviewRenderer, PreviewUniforms},
-    rivers::{MeshCache, RiverNetwork},
+    rivers::MeshCache,
     scene,
-    terrain_compute::{
-        TectonicTerrain, TerrainComputePipeline, WindFieldPipeline, earth_relative_rotation_rate,
-    },
-    weather::{DEFAULT_WEATHER_RESOLUTION, WeatherFieldPipeline, WeatherSnapshot},
+    terrain_compute::TectonicTerrain,
+    weather::DEFAULT_WEATHER_RESOLUTION,
 };
 
 fn cube_height(terrain: &TectonicTerrain, [x, y, z]: [f32; 3]) -> f32 {
@@ -186,53 +185,24 @@ fn capture(
 ) {
     let derived = scene::derived(file);
     let ocean_level = scene::sea_level(&derived, file.water_loss);
-    // The app builds terrain with the terrain-path rounding.
-    let terrain_ocean_level = scene::terrain_sea_level(&derived, file.water_loss);
-    let plates = planet_gen::tectonic_history::planet_records(
-        &scene::plate_params(file, &derived),
-        file.mantle_flow,
-        file.geologic_time_myr,
-    );
-    let tp = scene::terrain_params(file, &derived);
-    let compute = TerrainComputePipeline::new(gpu);
     let started = std::time::Instant::now();
-    let mut terrain = compute.generate_params(gpu, &plates, res, &tp);
-    println!("{name}: terrain {:.1}s", started.elapsed().as_secs_f32());
-    let rivers = scene::rivers(
-        &scene::planet_params(file),
-        &derived,
-        file.river_valleys,
-        file.glaciers,
-    );
-    let relief = (rivers.flow() && res != RiverNetwork::RELIEF_RESOLUTION)
-        .then(|| compute.generate_params(gpu, &plates, RiverNetwork::RELIEF_RESOLUTION, &tp));
-    let relief = relief.as_ref().unwrap_or(&terrain);
-    let winds = rivers.flow().then(|| {
-        let pipeline = WindFieldPipeline::new(gpu).expect("wind pipeline");
-        pollster::block_on(pipeline.prevailing_winds(gpu, relief, terrain_ocean_level, &rivers))
-            .expect("prevailing winds")
-    });
-    let meshes = MeshCache::default();
-    let mut pacer = Pacer::default();
-    let network = RiverNetwork::trace(
-        &meshes,
-        relief,
-        terrain_ocean_level,
-        &rivers,
-        winds.as_ref(),
-        &mut pacer,
-    );
-    let river_map = pollster::block_on(network).map(|network| {
-        let mut pacer = Pacer::default();
-        pollster::block_on(network.carve(&mut terrain, &mut pacer));
-        pollster::block_on(network.map(&mut pacer))
-    });
+    let ground = Ground::new(
+        gpu,
+        file,
+        res,
+        &MeshCache::default(),
+        &AtomicBool::new(false),
+    )
+    .expect("make the ground")
+    .expect("nobody cancels");
+    println!("{name}: ground {:.1}s", started.elapsed().as_secs_f32());
+    let terrain = &ground.terrain;
     if terrain_only {
         let mut heights: Vec<f32> = terrain.faces.iter().flatten().map(|h| h * 5.0).collect();
         heights.sort_by(f32::total_cmp);
         save_height_map(
             &format!("{out}/{name}-heightmap.png"),
-            &terrain,
+            terrain,
             percentile(&heights, 0.002) / 5.0,
             percentile(&heights, 0.998) / 5.0,
         );
@@ -250,40 +220,26 @@ fn capture(
 
     let mut renderer = PreviewRenderer::new(gpu);
     renderer.resize_target(gpu, size, |_| {});
-    renderer.upload_plates(gpu, &plates, tp.seed, tp.warp_strength);
-    renderer.upload_rivers(gpu, river_map.as_ref());
-    let terrain_view = renderer.upload_terrain(gpu, &terrain);
-    let wind = WindFieldPipeline::new(gpu).expect("create wind pipeline");
-    let dynamics = wind.create_textures(gpu, (res / 2).max(192), &terrain, terrain_ocean_level);
-    let weather_pipeline = WeatherFieldPipeline::new(gpu).expect("create weather pipeline");
-    let weather = weather_pipeline.create_textures(gpu, DEFAULT_WEATHER_RESOLUTION);
-    let snapshot = scene::weather_snapshot(file, &derived, DEFAULT_WEATHER_RESOLUTION, ocean_level);
-    wind.generate_gpu(
-        gpu,
-        &terrain,
-        &dynamics,
-        snapshot.seed,
-        snapshot.ocean_level,
-        snapshot.axial_tilt_rad,
-        snapshot.season,
-        earth_relative_rotation_rate(snapshot.rotation_rate_rad_s),
-        snapshot.base_temp_c,
-        snapshot.surface_pressure_bar,
-        snapshot.wind_scale,
-    );
-    weather_pipeline.generate(gpu, snapshot, &terrain, &dynamics, &weather);
+    let (warp_seed, warp_strength) = ground.plate_warp;
+    renderer.upload_plates(gpu, &ground.plates, warp_seed, warp_strength);
+    renderer.upload_rivers(gpu, ground.rivers.as_ref());
+    let terrain_view = renderer.upload_terrain(gpu, terrain);
+    let Weather {
+        snapshot,
+        wind,
+        clouds,
+    } = Weather::new(gpu, file, terrain).expect("solve the weather");
     // The storm controls count too, over the weather solved for `file`.
     let upload_systems = |view: &PlanetFile| {
-        let storms = WeatherSnapshot {
-            storm_count: view.storm_count,
-            storm_size: view.storm_size,
-            ..snapshot
-        };
-        let systems = weather_systems_with_storms(
-            &storms,
-            view.cloud_synthesis,
-            view.storm_intensity,
-            |direction| cube_height(&terrain, direction) < snapshot.ocean_level,
+        let systems = weather_systems(
+            &PlanetFile {
+                storm_count: view.storm_count,
+                storm_size: view.storm_size,
+                cloud_synthesis: view.cloud_synthesis,
+                storm_intensity: view.storm_intensity,
+                ..file.clone()
+            },
+            terrain,
         );
         println!(
             "{name}: {} tropical cyclones",
@@ -306,8 +262,8 @@ fn capture(
             gpu,
             u,
             &terrain_view,
-            Some(&dynamics.wind_continentality),
-            Some((&weather.mass, &weather.geometry)),
+            Some(&wind.wind_continentality),
+            Some((&clouds.mass, &clouds.geometry)),
             size,
         )
     };
@@ -334,8 +290,8 @@ fn capture(
                         gpu,
                         &view(frame as f32),
                         &terrain_view,
-                        Some(&dynamics.wind_continentality),
-                        Some((&weather.mass, &weather.geometry)),
+                        Some(&wind.wind_continentality),
+                        Some((&clouds.mass, &clouds.geometry)),
                         Some(&timer),
                     );
                     let frame = SubmittedWork::timed(timer);
@@ -499,7 +455,7 @@ fn capture(
     heights.sort_by(f32::total_cmp);
     save_height_map(
         &format!("{out}/{name}-heightmap.png"),
-        &terrain,
+        terrain,
         percentile(&heights, 0.002) / 5.0,
         percentile(&heights, 0.998) / 5.0,
     );
@@ -583,7 +539,7 @@ fn export(gpu: &GpuContext, out: &str, name: &str, file: &PlanetFile, face_resol
         file.water_loss,
         scene::terrain_params(file, &derived),
         &progress_tx,
-        &std::sync::atomic::AtomicBool::new(false),
+        &AtomicBool::new(false),
     );
     for progress in progress_rx.try_iter() {
         if let ExportProgress::Error(message) = progress {

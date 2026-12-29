@@ -34,10 +34,14 @@ use crate::scene;
 use crate::settings::{self, Kind, Section};
 use crate::weather::DEFAULT_WEATHER_RESOLUTION;
 
+mod live_view;
+
+use live_view::{Fields, Live, LiveSender, LiveUniforms, View, ViewRequest};
+
 /// Heights of the maps that Blender can ask for; the first is the quick one.
 pub const SIZES: [u32; 3] = [1024, 2048, 4096];
 /// Raised when an add-on for the former version cannot talk to the app.
-const PROTOCOL: u32 = 5;
+const PROTOCOL: u32 = 6;
 const FOLDER_PREFIX: &str = "planet-gen-live-";
 const LONGEST_LINE: u64 = 4096;
 /// New maps are made once a setting has not moved in Blender for this long.
@@ -77,6 +81,9 @@ struct Request {
     history: Option<i32>,
     camera: Option<Camera>,
     picture: Option<PictureRequest>,
+    /// Whether Blender draws the planet in its viewport and wants its fields.
+    live: Option<bool>,
+    view: Option<ViewRequest>,
 }
 
 /// The view that the app shows.
@@ -228,6 +235,10 @@ enum Message<'a> {
     },
     /// The layers of a frame are written, or why they are not.
     Drawn(&'a Drawn),
+    Live(&'a Live),
+    /// The live view has its fields, and Blender has had the maps for longer.
+    UpToDate {},
+    View(View),
 }
 
 #[derive(Debug, Serialize)]
@@ -335,6 +346,11 @@ struct State {
     /// Frames that the app has yet to draw, and the answers Blender has yet to get.
     pictures: VecDeque<PictureJob>,
     drawn: VecDeque<Drawn>,
+    /// Blender draws the planet in its viewport.
+    wants_fields: bool,
+    fields: Option<Arc<Fields>>,
+    /// What belongs to the fields that Blender has.
+    live: Option<LiveUniforms>,
     /// Counts the planets shown, so that a client knows which one it has.
     revision: u64,
     size: u32,
@@ -518,6 +534,9 @@ impl Bridge {
                 camera: None,
                 pictures: VecDeque::new(),
                 drawn: VecDeque::new(),
+                wants_fields: false,
+                fields: None,
+                live: None,
                 revision: 0,
                 size: SIZES[0],
                 connected: false,
@@ -741,6 +760,7 @@ fn serve(
         let mut state = shared.state();
         state.connected = true;
         state.blender_busy = false;
+        state.wants_fields = false;
         // The next Blender counts its changes from the start.
         if let Some(settings) = &mut state.settings {
             settings.edit = 0;
@@ -763,6 +783,12 @@ fn serve(
                     shared.state().draw(picture);
                     shared.repaint.request_repaint();
                 }
+                if let Some(view) = &request.view {
+                    // Blender waits for this in the middle of drawing.
+                    let answer = view.answer(shared.state().live.as_ref());
+                    let _ = client.send(&Message::View(answer));
+                    continue;
+                }
                 apply(&mut shared.state(), &request);
                 shared.changed.notify_all();
                 if request.edit.is_some() || request.history.is_some() || request.camera.is_some() {
@@ -774,6 +800,8 @@ fn serve(
             state.camera = None;
             state.pictures.clear();
             state.drawn.clear();
+            state.fields = None;
+            state.live = None;
             state.drop_work();
             shared.changed.notify_all();
             shared.repaint.request_repaint();
@@ -803,6 +831,13 @@ fn apply(state: &mut State, request: &Request) {
         state.blender_busy = busy;
         if busy {
             state.drop_work();
+        }
+    }
+    if let Some(live) = request.live {
+        state.wants_fields = live;
+        if !live {
+            state.fields = None;
+            state.live = None;
         }
     }
     if let Some(edit) = &request.edit
@@ -854,8 +889,11 @@ fn send_scene_while_connected(
     // The pictures that Blender may be reading, the newest last.
     let mut pictures: Vec<PathBuf> = Vec::new();
     let mut made = 0;
+    let mut live_sender = LiveSender::new(folder);
+    // The fields and settings that the live view was last brought up to.
+    let mut seen: Option<(Arc<Fields>, PlanetFile)> = None;
     loop {
-        let (light, settings, drawn) = {
+        let (light, settings, drawn, live) = {
             let mut state = shared.state();
             loop {
                 if !state.connected || state.closed {
@@ -866,9 +904,20 @@ fn send_scene_while_connected(
                     .settings
                     .as_ref()
                     .filter(|settings| sent_settings.as_ref() != Some(settings));
-                if light.is_some() || settings.is_some() || !state.drawn.is_empty() {
+                let live = state.fields.as_ref().zip(state.shown.as_ref());
+                let live = live.filter(|(fields, shown)| {
+                    seen.as_ref().is_none_or(|(seen, settings)| {
+                        !Arc::ptr_eq(seen, fields) || settings != *shown
+                    })
+                });
+                if light.is_some()
+                    || settings.is_some()
+                    || live.is_some()
+                    || !state.drawn.is_empty()
+                {
                     let settings = settings.cloned();
-                    break (light, settings, std::mem::take(&mut state.drawn));
+                    let live = live.map(|(fields, shown)| (Arc::clone(fields), shown.clone()));
+                    break (light, settings, std::mem::take(&mut state.drawn), live);
                 }
                 state = shared
                     .changed
@@ -882,6 +931,17 @@ fn send_scene_while_connected(
         if let Some(settings) = settings {
             client.send(&Message::Settings(&settings))?;
             sent_settings = Some(settings);
+        }
+        if let Some((fields, shown)) = live {
+            if let Some((live, uniforms)) = live_sender.next(&fields, &shown)? {
+                client.send(&Message::Live(&live))?;
+                let mut state = shared.state();
+                // Blender may have stopped drawing in the meantime.
+                if state.fields.is_some() {
+                    state.live = Some(uniforms);
+                }
+            }
+            seen = Some((fields, shown));
         }
         let Some((sun, shell)) = light else {
             continue;
@@ -925,26 +985,31 @@ fn send_maps_while_connected(
 ) -> Result<(), String> {
     // Revision and size that Blender has, or that failed and need not be tried again.
     let mut done = None;
+    // The same for the fields, of which there is only one size.
+    let mut fields_done = None;
     loop {
-        let (planet, wanted, cancel) = {
+        let (planet, wanted, fields, cancel) = {
             let mut state = shared.state();
             loop {
                 if !state.connected || state.closed {
                     return Ok(());
                 }
                 let wanted = (state.revision, state.size);
+                let wants_fields = state.wants_fields && fields_done != Some(state.revision);
+                let is_done = done == Some(wanted) && !wants_fields;
                 let paused = state.app_busy || state.blender_busy;
                 let edit_pause = state.left_of(MAPS_PAUSE);
-                if done != Some(wanted) && paused {
+                if !is_done && paused {
                     drop(state);
                     shared.set_status(LinkStatus::Paused);
                     state = shared.state();
-                } else if done != Some(wanted)
+                } else if !is_done
                     && edit_pause.is_none()
                     && let Some(planet) = state.planet.clone()
                 {
                     state.cancel = Arc::default();
-                    break (planet, wanted, Arc::clone(&state.cancel));
+                    let fields = wants_fields.then(|| state.fields.clone());
+                    break (planet, wanted, fields, Arc::clone(&state.cancel));
                 }
                 // Looks again now and then, since a change could have come while
                 // the status was set.
@@ -955,6 +1020,39 @@ fn send_maps_while_connected(
                 state = next;
             }
         };
+        let started = Instant::now();
+        // They are quick, so Blender's viewport shows a change long before it has the maps.
+        if let Some(before) = fields {
+            if live_view::outdated(before.as_ref(), &planet) {
+                let step = "Live view";
+                shared.set_status(LinkStatus::Working(step.to_owned()));
+                client.send(&Message::Working { step })?;
+                match maker.make_fields(&planet, before.as_ref(), &cancel) {
+                    Ok(Some(fields)) => {
+                        log::info!("fields for Blender: {:.2?}", started.elapsed());
+                        let mut state = shared.state();
+                        if state.wants_fields {
+                            state.fields = Some(fields);
+                            shared.changed.notify_all();
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(reason) => {
+                        log::error!("no live view for Blender: {reason}");
+                        client.send(&Message::Failed { reason: &reason })?;
+                    }
+                }
+            }
+            if cancel.load(Ordering::Relaxed) {
+                continue;
+            }
+            fields_done = Some(wanted.0);
+            if done == Some(wanted) {
+                shared.set_status(LinkStatus::Current(wanted.1));
+                client.send(&Message::UpToDate {})?;
+                continue;
+            }
+        }
         let started = Instant::now();
         let result = maker.make(&planet, wanted.1, &cancel, |step| {
             shared.set_status(LinkStatus::Working(step.to_owned()));
@@ -1052,34 +1150,29 @@ impl MapMaker {
         }
         self.made += 1;
         let name = self.made.to_string();
-        let gpu = match self.gpu.take() {
-            Some(gpu) => gpu,
-            None => GpuContext::new().map_err(|e| e.to_string())?,
-        };
         let config = live_config(planet, size, &self.folder, &name, self.meshes.clone());
-        let result = std::thread::scope(|scope| {
-            let (progress_tx, progress_rx) = std::sync::mpsc::channel();
-            scope.spawn(move || {
-                let mut labels = Vec::new();
-                let mut last = None;
-                for progress in progress_rx {
-                    match progress {
-                        ExportProgress::Plan(steps) => labels = steps,
-                        ExportProgress::Progress { step, .. } if last != Some(step) => {
-                            last = Some(step);
-                            if let Some(step) = labels.get(step) {
-                                on_step(&step.label);
+        let result = self.on_gpu(cancel, |gpu| {
+            std::thread::scope(|scope| {
+                let (progress_tx, progress_rx) = std::sync::mpsc::channel();
+                scope.spawn(move || {
+                    let mut labels = Vec::new();
+                    let mut last = None;
+                    for progress in progress_rx {
+                        match progress {
+                            ExportProgress::Plan(steps) => labels = steps,
+                            ExportProgress::Progress { step, .. } if last != Some(step) => {
+                                last = Some(step);
+                                if let Some(step) = labels.get(step) {
+                                    on_step(&step.label);
+                                }
                             }
+                            _ => {}
                         }
-                        _ => {}
                     }
-                }
-            });
-            // Running out of GPU memory panics inside wgpu; the app goes on.
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                });
                 let derived = scene::derived(planet);
                 export::run_export(
-                    &gpu,
+                    gpu,
                     &config,
                     &scene::planet_params(planet),
                     &derived,
@@ -1089,15 +1182,42 @@ impl MapMaker {
                     &progress_tx,
                     cancel,
                 )
-            }))
+            })
         });
-        let result = result.unwrap_or_else(|_| Err("the GPU could not make the maps".to_owned()));
-        // After a failure the next maps start on a fresh device.
-        if result.is_ok() || cancel.load(Ordering::Relaxed) {
-            self.gpu = Some(gpu);
-        }
         if result.is_err() {
             self.old.push(self.folder.join(name));
+        }
+        result
+    }
+
+    /// Makes the fields that Blender draws `planet` from.
+    fn make_fields(
+        &mut self,
+        planet: &PlanetFile,
+        before: Option<&Arc<Fields>>,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Arc<Fields>>, String> {
+        let (meshes, folder) = (self.meshes.clone(), self.folder.clone());
+        self.on_gpu(cancel, |gpu| {
+            live_view::make_fields(gpu, planet, before, &meshes, &folder, cancel)
+        })
+    }
+
+    fn on_gpu<T>(
+        &mut self,
+        cancel: &AtomicBool,
+        work: impl FnOnce(&GpuContext) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let gpu = match self.gpu.take() {
+            Some(gpu) => gpu,
+            None => GpuContext::new().map_err(|e| e.to_string())?,
+        };
+        // Running out of GPU memory panics inside wgpu; the app goes on.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&gpu)))
+            .unwrap_or_else(|_| Err("the GPU could not make the maps".to_owned()));
+        // After a failure the next work starts on a fresh device.
+        if result.is_ok() || cancel.load(Ordering::Relaxed) {
+            self.gpu = Some(gpu);
         }
         result
     }
@@ -1258,6 +1378,55 @@ mod tests {
         assert_ne!(second["direction"], first["direction"]);
         assert_eq!(second["color"], first["color"]);
         assert_eq!(bridge.shared.state().revision, revision);
+        drop(client);
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// The live view gets its fields before the maps, and keeps up with changes
+    /// that need no new fields.
+    #[test]
+    fn preview_gpu_blender_gets_what_it_draws_the_planet_from() {
+        const VIEW: &str = r#"{"view":{"number":7,"size":600,"camera":{"place":[0,3,0],
+            "right":[1,0,0],"up":[0,0,-1],"back":[0,1,0],"half":[0.5,0.5],"parallel":false}}}"#;
+        let view = VIEW.replace('\n', "");
+        let (bridge, folder) = bridge("live");
+        let mut planet = crate::presets::preset_file("EARTH");
+        bridge.show(&planet);
+        let mut client = Blender::connect(&bridge, None);
+        client.send(&view);
+        assert!(client.next_of("view")["planet"].is_null());
+
+        client.send(r#"{"live":true}"#);
+        let first = client.next_of("live");
+        let size = |file: &serde_json::Value| {
+            let path = file.as_str().expect("a path");
+            std::fs::metadata(path).expect("a file").len()
+        };
+        for (binding, texel) in [("1", 2), ("3", 8), ("4", 8), ("5", 8), ("9", 8), ("11", 4)] {
+            let texture = &first["textures"][binding];
+            let number = |value: &serde_json::Value| value.as_u64().expect("a number");
+            let texels = number(&texture["size"][0]) * number(&texture["size"][1]);
+            let expected = texels * number(&texture["faces"]) * texel;
+            assert_eq!(size(&texture["file"]), expected, "{binding}: {texture}");
+        }
+        assert!(size(&first["planet"]) > 0 && size(&first["columns"]) > 0);
+        client.send(&view);
+        let answer = client.next_of("view");
+        assert_eq!(answer["number"], 7);
+        assert!(answer["planet"].is_string() && answer["columns"].is_string());
+
+        // The light needs no new fields, a haze another shader.
+        planet.light_azimuth += 30.0;
+        bridge.show(&planet);
+        assert_eq!(client.next_of("live"), first);
+        client.send(&view);
+        assert_ne!(client.next_of("view")["planet"], answer["planet"]);
+        planet.haze = 0.5;
+        bridge.show(&planet);
+        let hazy = client.next_of("live");
+        assert_ne!(hazy["planet"], first["planet"]);
+        assert_eq!(hazy["textures"]["1"], first["textures"]["1"]);
         drop(client);
         drop(bridge);
         let _ = std::fs::remove_dir_all(folder);
