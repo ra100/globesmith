@@ -8,6 +8,7 @@ so run it by hand after changing `blender_addon/live_view.py`.
 
 import os
 import sys
+import types
 import unittest
 
 import bpy
@@ -16,8 +17,8 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "blender_addon"))
-import live_view  # noqa: E402
+sys.path.insert(0, ROOT)
+from blender_addon import live, live_view  # noqa: E402
 
 SIZE = (64, 32)
 MIDDLE = (SIZE[1] // 2, SIZE[0] // 2)
@@ -124,6 +125,34 @@ class LiveView(unittest.TestCase):
             picture = np.array(frame.read_color(0, 0, *SIZE, 4, 0, "FLOAT").to_list())
         # The top row comes first, as in the app.
         np.testing.assert_allclose(picture[0, 0], (0.25 + 0.25 / 64, 0.5 + 0.25 / 32, 0.25, 0.5), atol=1e-5)
+
+
+class Status(unittest.TestCase):
+    def test_returns_when_the_maps_came_before_the_shader(self):
+        class View:
+            waits, planet = True, None
+
+            def compiles(self):
+                return self.waits
+
+            def prepare(self):
+                return not self.waits
+
+            def forget(self, keys):
+                pass
+
+        live._link = types.SimpleNamespace(
+            live=True, welcome=True, view=View(), is_draft=False, status_before=""
+        )
+        live._wants_live_view = lambda scene: True
+        live._status = "Up to date"
+        for _ in range(2):
+            live._follow_live_view()
+            self.assertEqual(live.status(), live.PREPARING)
+        live._link.view.waits = False
+        live._follow_live_view()
+        self.assertEqual(live.status(), "Up to date")
+        live._link = None
 
 
 if __name__ == "__main__":

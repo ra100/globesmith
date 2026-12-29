@@ -49,6 +49,7 @@ CLOUDS = "Planet Gen Clouds"
 CUTOUT = "Planet Gen Cutout"
 # Added to the name of an object's copy that only lights the viewports.
 LIGHT_ONLY = " Light"
+PREPARING = "Preparing the planet's shader"
 MATERIAL = "Planet Gen Live Surface"
 BUMP_NODE = "Planet Gen Relief"
 SEA_NODE = "Planet Gen Sea Level"
@@ -104,6 +105,7 @@ class Link:
         self.live = False
         # Whether a viewport shows a picture that is to be drawn anew.
         self.is_draft = False
+        self.status_before = ""
         self.view = live_view.View()
         # Counts the views asked for.
         self.views = 0
@@ -437,11 +439,14 @@ def _follow_live_view():
         if not wanted:
             _link.view = live_view.View()
             _redraw()
+    if not _link.view.compiles():
+        _end_preparing()
     if not wanted:
         show_live_view(False)
         return
-    if _link.view.compiles():
-        _set_status("Preparing the planet's shader")
+    if _link.view.compiles() and _status != PREPARING:
+        _link.status_before = _status
+        _set_status(PREPARING)
     try:
         has_changed = _link.view.prepare()
     except Exception as error:  # Blender's gpu module raises nothing narrower.
@@ -449,11 +454,19 @@ def _follow_live_view():
         _set_status("This GPU cannot draw the live planet")
         _scene().planetgen_live_draw = False
         return
+    if has_changed:
+        _end_preparing()
     if has_changed or _link.is_draft:
         _link.is_draft = False
         _redraw()
     _link.view.forget(_viewport_regions())
     show_live_view(_link.view.planet is not None)
+
+
+def _end_preparing():
+    """The maps may have come first, and then nothing else changes the status."""
+    if _status == PREPARING:
+        _set_status(_link.status_before)
 
 
 def _viewport_regions():

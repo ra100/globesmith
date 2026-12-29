@@ -43,6 +43,8 @@ off.
   render looks as before. For the app's look there, see Final Render below.
 - While the view moves, a large viewport is drawn at a lower resolution.
 - Colors are the app's: the scene's view transform and exposure do not change them.
+- While the view turns in Cycles, its picture trails by a moment, so dark patches can show
+  around objects in front of the planet. They go when the view rests.
 - Shadows of your objects do not fall on this planet, and very close up the app shows finer
   terrain.
 - The app has to run. When it is closed, the viewport shows the maps again.

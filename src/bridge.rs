@@ -348,6 +348,8 @@ struct State {
     drawn: VecDeque<Drawn>,
     /// Blender draws the planet in its viewport.
     wants_fields: bool,
+    /// Revision whose fields Blender has, or that failed and need not be tried again.
+    fields_done: Option<u64>,
     fields: Option<Arc<Fields>>,
     /// What belongs to the fields that Blender has.
     live: Option<LiveUniforms>,
@@ -535,6 +537,7 @@ impl Bridge {
                 pictures: VecDeque::new(),
                 drawn: VecDeque::new(),
                 wants_fields: false,
+                fields_done: None,
                 fields: None,
                 live: None,
                 revision: 0,
@@ -761,6 +764,7 @@ fn serve(
         state.connected = true;
         state.blender_busy = false;
         state.wants_fields = false;
+        state.fields_done = None;
         // The next Blender counts its changes from the start.
         if let Some(settings) = &mut state.settings {
             settings.edit = 0;
@@ -837,6 +841,7 @@ fn apply(state: &mut State, request: &Request) {
         state.wants_fields = live;
         if !live {
             state.fields = None;
+            state.fields_done = None;
             state.live = None;
         }
     }
@@ -934,12 +939,15 @@ fn send_scene_while_connected(
         }
         if let Some((fields, shown)) = live {
             if let Some((live, uniforms)) = live_sender.next(&fields, &shown)? {
-                client.send(&Message::Live(&live))?;
-                let mut state = shared.state();
-                // Blender may have stopped drawing in the meantime.
-                if state.fields.is_some() {
-                    state.live = Some(uniforms);
+                {
+                    let mut state = shared.state();
+                    // Blender may have stopped drawing in the meantime.
+                    if state.fields.is_some() {
+                        state.live = Some(uniforms);
+                    }
                 }
+                // Last, since Blender may ask for a view as soon as it has this.
+                client.send(&Message::Live(&live))?;
             }
             seen = Some((fields, shown));
         }
@@ -985,8 +993,6 @@ fn send_maps_while_connected(
 ) -> Result<(), String> {
     // Revision and size that Blender has, or that failed and need not be tried again.
     let mut done = None;
-    // The same for the fields, of which there is only one size.
-    let mut fields_done = None;
     loop {
         let (planet, wanted, fields, cancel) = {
             let mut state = shared.state();
@@ -995,7 +1001,7 @@ fn send_maps_while_connected(
                     return Ok(());
                 }
                 let wanted = (state.revision, state.size);
-                let wants_fields = state.wants_fields && fields_done != Some(state.revision);
+                let wants_fields = state.wants_fields && state.fields_done != Some(state.revision);
                 let is_done = done == Some(wanted) && !wants_fields;
                 let paused = state.app_busy || state.blender_busy;
                 let edit_pause = state.left_of(MAPS_PAUSE);
@@ -1009,6 +1015,10 @@ fn send_maps_while_connected(
                 {
                     state.cancel = Arc::default();
                     let fields = wants_fields.then(|| state.fields.clone());
+                    if wants_fields {
+                        // Now, so that switching off meanwhile can take it back.
+                        state.fields_done = Some(wanted.0);
+                    }
                     break (planet, wanted, fields, Arc::clone(&state.cancel));
                 }
                 // Looks again now and then, since a change could have come while
@@ -1044,9 +1054,9 @@ fn send_maps_while_connected(
                 }
             }
             if cancel.load(Ordering::Relaxed) {
+                shared.state().fields_done = None;
                 continue;
             }
-            fields_done = Some(wanted.0);
             if done == Some(wanted) {
                 shared.set_status(LinkStatus::Current(wanted.1));
                 client.send(&Message::UpToDate {})?;
@@ -1427,6 +1437,11 @@ mod tests {
         let hazy = client.next_of("live");
         assert_ne!(hazy["planet"], first["planet"]);
         assert_eq!(hazy["textures"]["1"], first["textures"]["1"]);
+
+        // Nothing has changed when it is switched on again.
+        client.send(r#"{"live":false}"#);
+        client.send(r#"{"live":true}"#);
+        assert_eq!(client.next_of("live")["planet"], hazy["planet"]);
         drop(client);
         drop(bridge);
         let _ = std::fs::remove_dir_all(folder);
