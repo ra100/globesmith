@@ -9,9 +9,11 @@ messages. The maps are packed into the .blend file: the planet stays as it was
 last seen when the app is closed.
 """
 
+import contextlib
 import json
 import math
 import os
+import select
 import socket
 import sys
 import time
@@ -20,9 +22,9 @@ import bpy
 from bpy.app.handlers import persistent
 from mathutils import Vector
 
-from . import air, cloud_bridge, controls, layers
+from . import air, cloud_bridge, controls, layers, live_view
 
-PROTOCOL = 5
+PROTOCOL = 6
 SIZES = (
     ("1024", "1K", "Quick maps, 2048 x 1024"),
     ("2048", "2K", "4096 x 2048"),
@@ -45,6 +47,8 @@ COLLECTION = "Planet Gen Live"
 PLANET = "Planet Gen Planet"
 CLOUDS = "Planet Gen Clouds"
 CUTOUT = "Planet Gen Cutout"
+# Added to the name of an object's copy that only lights the viewports.
+LIGHT_ONLY = " Light"
 MATERIAL = "Planet Gen Live Surface"
 BUMP_NODE = "Planet Gen Relief"
 SEA_NODE = "Planet Gen Sea Level"
@@ -96,6 +100,15 @@ class Link:
         self.edits = 0
         # The camera that the app has.
         self.camera = "own"
+        # Whether the app sends what the viewports draw the planet from.
+        self.live = False
+        # Whether a viewport shows a picture that is to be drawn anew.
+        self.is_draft = False
+        self.view = live_view.View()
+        # Counts the views asked for.
+        self.views = 0
+        # Messages that came while a redraw waited for an answer.
+        self.early = []
         self.send({"key": address["key"], "size": size})
 
     def send(self, message):
@@ -112,6 +125,31 @@ class Link:
 
     def messages(self):
         """Every message that has arrived. Raises ConnectionError at the end."""
+        early, self.early = self.early, []
+        return early + self._arrived()
+
+    def ask_view(self, camera, side):
+        """The app's uniforms for a square view, or None if it does not answer."""
+        self.views += 1
+        try:
+            self.send({"view": {"number": self.views, "camera": camera, "size": side}})
+            until = time.monotonic() + live_view.ANSWER_SECONDS
+            while (left := until - time.monotonic()) > 0.0:
+                select.select([self.socket], [], [], left)
+                answer = None
+                for message in self._arrived():
+                    if "view" not in message:
+                        self.early.append(message)
+                    elif message["view"]["number"] == self.views:
+                        answer = message["view"]
+                if answer is not None:
+                    return answer if answer["planet"] else None
+        except (OSError, ValueError):
+            # The timer notices it too, and disconnects.
+            pass
+        return None
+
+    def _arrived(self):
         self.flush()
         try:
             while True:
@@ -129,6 +167,8 @@ class Link:
 
 
 _link = None
+# The handler that draws the planet in viewports.
+_drawing = None
 _status = "Not connected"
 
 
@@ -171,6 +211,7 @@ def disconnect(reason="Not connected"):
     if _link is not None:
         _link.close()
         _link = None
+        show_live_view(False)
         controls.withdraw()
         layers.stop()
     _set_status(reason)
@@ -313,6 +354,7 @@ def poll():
         if camera != _link.camera and _link.welcome:
             _link.camera = camera
             _link.send({"camera": camera})
+        _follow_live_view()
         if not rendering:
             picture = layers.take_message(_picture_message)
             if picture is not None:
@@ -362,10 +404,126 @@ def _handle(message):
         result = layers.receive(message["drawn"])
         if result is not None:
             _set_status(result)
+    elif "live" in message:
+        # Its files may be gone if a newer one is on its way.
+        with contextlib.suppress(FileNotFoundError):
+            _link.view.receive(message["live"])
+    elif "up_to_date" in message:
+        _set_status("Up to date")
     elif "light" in message:
         _link.light = message["light"]
     elif "failed" in message:
         _set_status("No new maps: {}".format(message["failed"]["reason"]))
+
+
+# ============ Live view ============
+
+def _wants_live_view(scene):
+    planet = bpy.data.objects.get(PLANET)
+    return (
+        scene.planetgen_live_draw
+        and live_view.problem() is None
+        # Else the user wants no planet in the picture.
+        and (planet is None or planet.get("planetgen_view", VIEWS[0][0]) == VIEWS[0][0])
+    )
+
+
+def _follow_live_view():
+    """Brings the drawing in the viewports in step with the settings and the app."""
+    wanted = _wants_live_view(_scene())
+    if wanted != _link.live and _link.welcome:
+        _link.live = wanted
+        _link.send({"live": wanted})
+        if not wanted:
+            _link.view = live_view.View()
+            _redraw()
+    if not wanted:
+        show_live_view(False)
+        return
+    if _link.view.compiles():
+        _set_status("Preparing the planet's shader")
+    try:
+        has_changed = _link.view.prepare()
+    except Exception as error:  # Blender's gpu module raises nothing narrower.
+        print("Planet Gen:", error)
+        _set_status("This GPU cannot draw the live planet")
+        _scene().planetgen_live_draw = False
+        return
+    if has_changed or _link.is_draft:
+        _link.is_draft = False
+        _redraw()
+    _link.view.forget(_viewport_regions())
+    show_live_view(_link.view.planet is not None)
+
+
+def _viewport_regions():
+    return [
+        region.as_pointer()
+        for manager in bpy.data.window_managers
+        for window in manager.windows
+        for area in window.screen.areas
+        if area.type == "VIEW_3D"
+        for region in area.regions
+        if region.type == "WINDOW"
+    ]
+
+
+def show_live_view(is_shown):
+    """While the viewports draw the planet, its clouds and air there only light the
+    scene: copies that no camera sees take their place. Renders keep the originals."""
+    for name, mark in ((CLOUDS, "planetgen_clouds"), (air.AIR, "planetgen_air")):
+        original, copy = bpy.data.objects.get(name), bpy.data.objects.get(name + LIGHT_ONLY)
+        # Not every planet has clouds and air.
+        exists = original is not None and original.get(mark, True)
+        if copy is not None and not (is_shown and exists):
+            bpy.data.objects.remove(copy)
+            if exists:
+                original.hide_viewport = False
+        elif copy is not None:
+            if copy.scale != original.scale:
+                copy.scale = original.scale
+        elif is_shown and exists and not original.hide_viewport:
+            copy = original.copy()
+            copy.name = name + LIGHT_ONLY
+            _collection().objects.link(copy)
+            copy.hide_render = copy.hide_select = True
+            copy.visible_camera = False
+            original.hide_viewport = True
+
+
+def _shell_radius():
+    """Of the outermost of the planet's spheres, in planet radii. Engines leave
+    their depth in the viewport even where the camera does not see them."""
+    radius = CLOUD_SHELL
+    shell = bpy.data.objects.get(air.AIR)
+    if shell is not None and shell.get("planetgen_air", True):
+        radius = max(radius, shell.scale.x)
+    return radius * 1.0002
+
+
+def _draw_live_view():
+    """Draws the planet in a viewport. Runs whenever Blender redraws one."""
+    context = bpy.context
+    region, space, view = context.region, context.space_data, context.region_data
+    planet = bpy.data.objects.get(PLANET)
+    if (
+        _link is None
+        or not _link.live
+        or planet is None
+        or None in (region, space, view)
+        or space.shading.type not in {"MATERIAL", "RENDERED"}
+        or not planet.visible_in_viewport_get(space)
+    ):
+        return
+    size = (region.width, region.height)
+    lens = live_view.Lens(view.window_matrix, view.view_matrix, not view.is_perspective, size)
+    camera = _seen_from(planet, view.view_matrix.inverted(), view.window_matrix, lens.is_parallel)
+    scale = 1.0 / planet.matrix_world.to_scale().x if lens.is_parallel else 1.0
+    camera["half"] = [lens.reach * scale] * 2
+    is_draft = _link.view.draw(
+        region.as_pointer(), lens, planet.matrix_world, _shell_radius(), size, camera, _link.ask_view
+    )
+    _link.is_draft |= is_draft
 
 
 # ============ Scene ============
@@ -617,11 +775,18 @@ def _file_opened(*_):
 
 
 def register():
+    global _drawing
     bpy.app.handlers.load_post.append(_file_opened)
+    if live_view.problem() is None or bpy.app.version >= live_view.FIRST_VERSION:
+        _drawing = bpy.types.SpaceView3D.draw_handler_add(_draw_live_view, (), "WINDOW", "POST_VIEW")
 
 
 def unregister():
+    global _drawing
     disconnect()
+    if _drawing is not None:
+        bpy.types.SpaceView3D.draw_handler_remove(_drawing, "WINDOW")
+        _drawing = None
     if bpy.app.timers.is_registered(poll):
         bpy.app.timers.unregister(poll)
     if _file_opened in bpy.app.handlers.load_post:

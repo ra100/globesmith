@@ -1126,6 +1126,11 @@ impl DynamicsTextures {
     pub(crate) fn is_nearly_all_ocean(&self) -> bool {
         self.nearly_all_ocean.get()
     }
+
+    /// Wind and continentality, four numbers per texel, face after face.
+    pub fn read_wind(&self, gpu: &GpuContext) -> Vec<f32> {
+        crate::weather::read_weather_cube_texture(gpu, &self._wind_continentality, self.resolution)
+    }
 }
 
 fn terrain_is_nearly_all_ocean(terrain: &TectonicTerrain, ocean_level: f32) -> bool {
