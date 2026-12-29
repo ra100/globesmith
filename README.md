@@ -282,9 +282,13 @@ Download `planet-gen-blender-*.zip` from the [Releases page](https://github.com/
 
 1. **Blender 4.2 or newer:** Edit > Preferences > Get Extensions > ⌄ menu > Install from Disk, and pick the zip. **Blender 4.1:** use `planet-gen-blender-*-legacy.zip` under Edit > Preferences > Add-ons > Install.
 2. Enable "Planet Gen Importer" if it is not enabled already.
-3. **Live planet:** with the app running on the same computer, open the 3D Viewport sidebar (N panel) > Planet Gen tab and press **Connect**. The planet and its clouds appear and follow every change in the app, and Planet Settings below changes the planet from Blender. **App View** lets the app look through the scene's camera, and **Final Render** draws the planet for your shot. Not in the browser version.
+3. **Live planet:** with the app running on the same computer, open the 3D Viewport sidebar (N panel) > Planet Gen tab and press **Connect**. The planet and its clouds appear and follow every change in the app, and Planet Settings below changes the planet from Blender. In Blender 5.3 or newer, the viewport shows it as the app does. **App View** lets the app look through the scene's camera, and **Final Render** draws the planet for your shot. Not in the browser version.
 4. **Exported folder:** in the same tab, "Import Planet" then "Create Planet".
 5. For clouds of an exported folder, select a shell sphere and press "Drive Clouds"; "Aligned Surface" puts the albedo on the planet in the same frame.
+
+<p align="center">
+  <img src="docs/images/blender-viewport.png" width="960" alt="A Blender 5.3 window: EARTH as the app draws it, with a cube in front of it, a ring behind its edge and a chrome ball that reflects it, next to the add-on's panel">
+</p>
 
 <p align="center">
   <img src="docs/images/blender-light.png" width="960" alt="A chrome ball and a white ball in orbit, in Cycles: over the day side, at the edge of night, and with the planet cut out of the picture but still reflected">
