@@ -39,10 +39,14 @@ CLOUD_DEPTH = 14
 CLOUD_HEIGHTS = 15
 
 COMPOSITE = """
+// A few steps of a depth buffer far away. A planet of real size is so far off that
+// the depth of its own spheres is not told from this one's.
+const float NUDGE = 2.5e-7;
+
 void main() {
     vec4 color = texture(body, place);
     vec3 passed = texture(air, place).rgb;
-    float depth = 1.0 - 2.0e-7;
+    float depth = 1.0 - NUDGE;
     if (is_sun) {
         // As the app keeps the hue of a disk that is far too bright.
         color.rgb = texture(sun, place).rgb * passed;
@@ -60,7 +64,7 @@ void main() {
         float z = -(nearest - sqrt(inside)) * radius;
         float w = is_parallel ? 1.0 : -z;
         if (is_parallel || z < 0.0) {
-            depth = min(0.5 + 0.5 * (projection.x * z + projection.y) / w, depth);
+            depth = min(0.5 + 0.5 * (projection.x * z + projection.y) / w - NUDGE, depth);
         }
         depth = max(depth, 0.0);
     }

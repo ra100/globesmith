@@ -91,6 +91,7 @@ Tests: `cargo test --lib`. Releases are built by `.github/workflows/release.yml`
 - **Selective texture export** — albedo, AO, roughness, cloud density and height, height, emission, water mask, and normals at 2K, 4K, 8K, or 16K, into a folder you choose (remembered between sessions)
 - **Smooth AO** — `ao.png` is a broad, hill-scale occlusion field without pixel speckle; it can optionally be baked into the albedo
 - **Live link to Blender** — the planet in your Blender scene follows every change you make in the app, and lights it with its star, air and reflections; its settings are in Blender's sidebar too, and the app can look through Blender's camera
+- **Blender's viewport shows the app's planet** — in Blender 5.3 and newer, the viewport draws the planet with the app's own shader, between your objects
 - **Final renders with Blender** — the app draws the planet, its air and its sun for every frame of an animation, and Blender's compositor puts your ship in front of them and your moon behind
 - **Blender add-on** — one-click import of exported textures with an auto-wired Principled BSDF, plus a cloud bridge that adds billow detail to the exported clouds at render time
 
@@ -368,6 +369,8 @@ src/
   preview.rs            -- Preview renderer, uniforms, GPU field bindings
   settings.rs           -- The planet's settings, one list for the app's panel and Blender's
   bridge.rs             -- Live link to Blender: sends new maps after every change
+  blender_shader.rs     -- Translates the planet's shader for Blender's viewport
+  fields.rs             -- Terrain and weather of a planet without the window
   layers.rs             -- Planet, air, sun and stars as separate frames for Blender
   export.rs             -- Tiled equirectangular export with selective layers
   export_staging.rs     -- Memory-mapped staging for large exports
@@ -411,6 +414,7 @@ See [Plans.md](Plans.md) for the full implementation plan.
 - [ ] Phase 21: Browser version (check on real GPUs left)
 - [ ] Phase 22: Quick improvements
 - [x] Phase 29: Live link to Blender
+- [ ] Phase 30: The planet drawn by Blender itself
 
 ## Troubleshooting
 

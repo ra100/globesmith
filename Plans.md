@@ -623,3 +623,14 @@ R (2026-12-26): no manual refresh in Blender, planet settings and camera from Bl
 | 29.3 | Planet settings in Blender's sidebar | `a_setting_changed_in_blender_reaches_the_app`; a slider dragged in Blender changes the planet in both and is one undo step | 29.1 | cc:完了 |
 | 29.4 | Linked camera, with true perspective in the app (25.3) | `a_placed_camera_sees_the_same_ground`; the app and Blender show the same view from far away and from low orbit | 29.1, 25.3 | cc:完了 |
 | 29.5 | Final render in layers, and animations (26.3) | `preview_gpu_layers_add_up_to_the_picture`; a shot from 100,000 km to a ship in meters renders with the app closed, without jumps in detail | 29.4 | cc:完了 |
+
+## Phase 30: The Planet Drawn by Blender
+
+R (2026-12-28): the planet inside Blender without maps sent there and back, for Blender 5.3 and newer. [Plan](docs/plans/2026-12-29-001-feat-planet-in-blender-plan.md).
+
+| Task | 内容 | DoD | Depends | Status |
+|------|------|-----|---------|--------|
+| 30.1 | The planet live in the viewport with the app's own shader (`blender_shader.rs`, `bridge/live_view.rs`, `blender_addon/live_view.py`), calculated by the app | `preview_gpu_blender_gets_what_it_draws_the_planet_from`, `scripts/test_live_view.py`; EARTH, MARS and JUPITER match the app; objects stand in front of and behind the planet in a Blender 5.3 window | 29.4 | cc:完了 |
+| 30.2 | Close views in the viewport as sharp as in the app: fine terrain tiles, coarser cloud levels, view transform | Compared with the app in low orbit | 30.1 | cc:TODO |
+| 30.3 | Final render and light on the scene without files, step 2 of the plan | Waits for R | 30.2 | cc:TODO |
+| 30.4 | The app's Rust code inside the add-on, step 3 of the plan | Waits for R | 30.3 | cc:TODO |

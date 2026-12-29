@@ -12,7 +12,7 @@ Planet Gen is a GPU-accelerated procedural planet generator built with Rust + wg
 - **Shaders:** WGSL (compute + fragment)
 - **Build:** `cargo build` / `cargo run`
 - **Browser build:** `trunk build --release` (WebGPU + WebAssembly, published to GitHub Pages)
-- **Tests:** `cargo test --lib`; for the Blender compositor `blender --background --factory-startup --python scripts/test_render_layers.py` (not in CI)
+- **Tests:** `cargo test --lib`; for the Blender compositor `blender --background --factory-startup --python scripts/test_render_layers.py`, and in Blender 5.3 `scripts/test_live_view.py` for the viewport (not in CI)
 
 ## Repository Structure
 
@@ -44,6 +44,9 @@ src/
   export.rs       — Tiled EXR export, including six-channel cloud reconstruction output
   settings.rs     — Settings that shape maps and light, one list for the app's rows and Blender's sidebar; add new ones here
   bridge.rs       — Live link to Blender: local socket, small exports, light and settings after every change (other end: `blender_addon/live.py`)
+  bridge/live_view.rs — What Blender draws the planet from in its viewport: fields, translated shader, uniforms per view (other end: `blender_addon/live_view.py`)
+  blender_shader.rs — Translates the planet's WGSL to GLSL for Blender's `gpu` module when it runs; there is no second copy of a shader
+  fields.rs       — Terrain, rivers, wind and weather of a planet without the window, for Blender and `planet_capture`
   layers.rs       — The planet, its air, depth, sun and stars as separate pictures, frame by frame, for Blender's compositor (other end: `blender_addon/layers.py`)
   web.rs          — Browser build (wasm32): WebGPU setup, loading/failure screen, downloads
   task.rs, storage.rs, exr_memory.rs, zip_store.rs — Platform split: background jobs, export files, web EXR/ZIP writers
@@ -66,7 +69,7 @@ src/
     water_edges.wgsl     — Edges of rivers and lakes from the coarse river map, shared by preview and export
     plate_motion.wgsl    — Plate lookup shared by preview and emission export; lava along boundaries
     rocky.wgsl           — Stagnant-lid crust (craters, basins, maria, volcanoes, dichotomy), regolith albedo, sulphur, magma, frost, Hapke light
-blender_addon/    — Blender add-on: importer, `live.py` (follows the app), `air.py` (sun lamp, air shell, star sky), `controls.py` (planet settings in the sidebar), `layers.py` (final render: asks for the frames and stacks them), `cloud_bridge.py` (cloud detail)
+blender_addon/    — Blender add-on: importer, `live.py` (follows the app), `live_view.py` (draws the planet in viewports with the app's shader, Blender 5.3+), `air.py` (sun lamp, air shell, star sky), `controls.py` (planet settings in the sidebar), `layers.py` (final render: asks for the frames and stacks them), `cloud_bridge.py` (cloud detail)
 web/index.html, Trunk.toml — Browser page built by trunk (see docs/WEB.md)
 docs/
   research/       — Research documents (planetary science, GPU techniques)
