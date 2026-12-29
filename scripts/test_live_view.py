@@ -1,0 +1,133 @@
+"""Checks how the add-on lays the live planet over a viewport.
+
+    blender --background --factory-startup --python scripts/test_live_view.py
+
+with Blender 5.3 or newer, or with Python and the `bpy` module. CI has no Blender,
+so run it by hand after changing `blender_addon/live_view.py`.
+"""
+
+import os
+import sys
+import unittest
+
+import bpy
+import gpu
+import numpy as np
+from mathutils import Matrix, Vector
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "blender_addon"))
+import live_view  # noqa: E402
+
+SIZE = (64, 32)
+MIDDLE = (SIZE[1] // 2, SIZE[0] // 2)
+
+
+def lens(distance, is_parallel=False, shift=0.0):
+    """Looks down on the origin from `distance`."""
+    camera = bpy.data.cameras.new("Camera")
+    camera.clip_end = max(100.0, 100.0 * distance)
+    camera.shift_x = shift
+    if is_parallel:
+        camera.type = "ORTHO"
+        camera.ortho_scale = 8.0
+    looking = bpy.data.objects.new("Camera", camera)
+    projection = looking.calc_matrix_camera(
+        bpy.context.evaluated_depsgraph_get(), x=SIZE[0], y=SIZE[1], scale_x=1.0, scale_y=1.0
+    )
+    turn = Matrix.Translation((0.0, 0.0, distance)).inverted()
+    return live_view.Lens(projection, turn, is_parallel, SIZE)
+
+
+def filled(color):
+    picture = live_view._picture(SIZE)
+    picture.clear(format="FLOAT", value=color)
+    return picture
+
+
+def composite(view, planet, height, sun=(0.0, 0.0, 0.0, 0.0), body=(1.0, 1.0, 1.0, 1.0)):
+    """Lays a white planet over a black picture of something level at `height`."""
+    # In this order, or the numbers of a real planet lose their last digits.
+    clip = view.projection @ (view.turn @ Vector((0.0, 0.0, height, 1.0)))
+    target = gpu.types.GPUOffScreen(*SIZE, format="RGBA32F")
+    with target.bind():
+        frame = gpu.state.active_framebuffer_get()
+        frame.clear(color=(0.0, 0.0, 0.0, 1.0), depth=0.5 + 0.5 * clip.z / clip.w)
+        pictures = [filled(body), filled((1.0, 1.0, 1.0, 0.0)), filled(sun)]
+        live_view.Composite().draw(pictures, view, planet, 1.1)
+        return np.array(frame.read_color(0, 0, *SIZE, 4, 0, "FLOAT").to_list())
+
+
+class LiveView(unittest.TestCase):
+    def test_the_planet_hides_what_is_behind_it_only(self):
+        for is_parallel in (False, True):
+            with self.subTest(is_parallel=is_parallel):
+                view = lens(4.0, is_parallel)
+                self.assertEqual(composite(view, Matrix(), 1.2)[MIDDLE][0], 0.0)
+                self.assertGreater(composite(view, Matrix(), 1.0)[MIDDLE][0], 0.4)
+
+    def test_a_planet_of_real_size_hides_its_own_spheres(self):
+        view, planet = lens(8.0e6), Matrix.Scale(6.4e6, 4)
+        # The air of the maps ends just below the shell of the composite.
+        self.assertGreater(composite(view, planet, 1.0999 * 6.4e6)[MIDDLE][0], 0.4)
+        self.assertEqual(composite(view, planet, 8.0e6 - 100.0)[MIDDLE][0], 0.0)
+
+    def test_a_planet_beyond_the_far_end_of_the_view_is_drawn(self):
+        planet = Matrix.Translation((0.0, 0.0, -1.0e7)) @ Matrix.Scale(6.4e6, 4)
+        view = lens(4.0)
+        self.assertEqual(composite(view, planet, 0.0)[MIDDLE][0], 0.0)
+        clear = composite(view, planet, -1.0e9)[MIDDLE][0]
+        self.assertGreater(clear, 0.4)
+
+    def test_the_sun_is_behind_everything(self):
+        planet, sun, nothing = Matrix(), (50.0, 50.0, 50.0, 0.0), (0.0, 0.0, 0.0, 0.0)
+        view = lens(4.0)
+        self.assertEqual(composite(view, planet, -50.0, sun, nothing)[MIDDLE][0], 0.0)
+        self.assertGreater(composite(view, planet, -1.0e9, sun, nothing)[MIDDLE][0], 0.9)
+
+    def test_the_square_reaches_around_a_shifted_picture(self):
+        view = lens(4.0)
+        self.assertEqual(view.side, SIZE[0])
+        for start, length in ((view.square()[0], view.square()[2]), (view.square()[1], view.square()[3])):
+            self.assertAlmostEqual(start + length / 2.0, 0.5)
+        shifted = lens(4.0, shift=0.5)
+        left, _, width, _ = shifted.square()
+        self.assertAlmostEqual(left, 0.5, places=5)
+        self.assertAlmostEqual(left + width, 1.0, places=5)
+        self.assertEqual(shifted.side, 2 * SIZE[0])
+
+    def test_a_shader_reads_what_it_is_given(self):
+        program = live_view.Program(
+            {
+                "typedefs": "struct Tint { vec4 color; };\nstruct Shares { uint count; float share[4]; };\n",
+                "source": "void main() { color = tint.color * shares.share[shares.count];"
+                " color.rg = place; }",
+                "resources": [
+                    {"binding": 0, "name": "tint", "kind": "uniform", "of": "Tint"},
+                    {"binding": 6, "name": "shares", "kind": "storage", "of": "Shares"},
+                ],
+                "outputs": ["color"],
+                "input": "place",
+            }
+        )
+        tint = np.array([0.0, 0.0, 0.5, 1.0], np.float32)
+        shares = np.array([2, 0, 0, 0, 0], np.int32)
+        shares[1:] = np.array([0.0, 0.0, 0.5, 0.0], np.float32).view(np.int32)
+        resources = {
+            0: gpu.types.GPUUniformBuf(gpu.types.Buffer("FLOAT", 4, tint)),
+            6: live_view._storage(shares.view(np.uint8)),
+        }
+        target = gpu.types.GPUTexture(SIZE, format="RGBA32F")
+        frame = gpu.types.GPUFrameBuffer(color_slots=[target])
+        with frame.bind():
+            program.draw(resources, (0.25, 0.5, 0.5, 0.5))
+            picture = np.array(frame.read_color(0, 0, *SIZE, 4, 0, "FLOAT").to_list())
+        # The top row comes first, as in the app.
+        np.testing.assert_allclose(picture[0, 0], (0.25 + 0.25 / 64, 0.5 + 0.25 / 32, 0.25, 0.5), atol=1e-5)
+
+
+if __name__ == "__main__":
+    if bpy.app.background:
+        gpu.init()
+    result = unittest.main(argv=[sys.argv[0]], exit=False).result
+    sys.exit(not result.wasSuccessful())

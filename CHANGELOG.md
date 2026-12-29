@@ -7,6 +7,14 @@ behaviour).
 
 ## [Unreleased]
 
+### Added
+
+- Blender 5.3 and newer draw the live planet in their viewports with the app's own
+  shader, so it looks as it does in the app, from any side: clouds with depth, air, sun,
+  rings and auroras. Objects stand in front of it, behind it and behind its air. The maps
+  still light the scene, and renders use them. App's Look in Viewport in the add-on's
+  panel turns it off. **Update the app and the add-on together.**
+
 ## [0.8.0] - 2026-12-27
 
 ### Added

@@ -29,6 +29,24 @@ Material Preview and Rendered viewports show the maps; Solid does not.
 - The settings of the planet are in the custom property `planetgen_planet` of
   `Planet Gen Planet`: the content of a planet file, which the app can load.
 
+### The app's look in the viewport
+
+With Blender 5.3 or newer and Vulkan, its default, Rendered and Material Preview viewports
+draw the planet with the app's own shader instead of its maps. It looks as in the app from
+any side, with clouds that have depth, air, sun, rings and auroras. Your objects stand in
+front of it, behind it, and behind its air. **App's Look in Viewport** in the panel turns it
+off.
+
+- The first time, and for another kind of planet, Blender stands still for some seconds
+  while it compiles the shader. It keeps the result for the next start.
+- Only the viewport changes. The maps still light the scene, and renders use them, so a
+  render looks as before. For the app's look there, see Final Render below.
+- While the view moves, a large viewport is drawn at a lower resolution.
+- Colors are the app's: the scene's view transform and exposure do not change them.
+- Shadows of your objects do not fall on this planet, and very close up the app shows finer
+  terrain.
+- The app has to run. When it is closed, the viewport shows the maps again.
+
 ### Planet settings
 
 **Planet Settings** in the sidebar has the app's presets, its seed and the settings that
