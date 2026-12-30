@@ -7,6 +7,12 @@ behaviour).
 
 ## [Unreleased]
 
+### Fixed
+
+- The albedo export's parameter block carries its padding again: the lush-moisture
+  value added to it left the uniform buffer at 148 bytes, and a uniform must be a
+  whole number of 16-byte blocks — WebGL backends refused the export outright.
+
 ### Added
 
 - Blender 5.3 and newer draw the live planet in their viewports with the app's own
