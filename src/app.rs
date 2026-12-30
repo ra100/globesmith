@@ -533,6 +533,27 @@ impl PlanetGenApp {
         uniforms
     }
 
+    /// The preview uniforms for `planet` itself: its own physics, the current
+    /// weather, and Blender's framing when it is on. The turntable draws each
+    /// frame from the planet the eased parameters make.
+    fn uniforms_for_planet(&self, planet: &PlanetFile) -> PreviewUniforms {
+        let weather_snapshot = self
+            .weather
+            .as_ref()
+            .and_then(WeatherLifecycle::front_snapshot);
+        let derived = scene::derived(planet);
+        #[cfg_attr(
+            target_arch = "wasm32",
+            expect(unused_mut, reason = "no link to Blender")
+        )]
+        let mut uniforms = scene::preview_uniforms(planet, &derived, weather_snapshot);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(Framed { camera, star, .. }) = &self.blender_camera {
+            scene::look_through(&mut uniforms, planet, camera, *star);
+        }
+        uniforms
+    }
+
     /// The part of the viewport that Blender's camera frames, while the viewport
     /// follows it: width and height from 0 to 1.
     fn blender_frame(&self) -> Option<[f32; 2]> {
@@ -1244,17 +1265,13 @@ impl PlanetGenApp {
             return;
         }
         self.sync_cloud_synthesis();
-        // The morph target only shapes the air; the terrain, star and weather
-        // stay those of the current planet.
-        let end = self.turntable_target.as_ref().map(|target| {
-            let derived = scene::derived(target);
-            scene::preview_uniforms(target, &derived, None)
-        });
+        // The target only shapes the air and climate: the parameters ease
+        // toward it per frame, and the baked ground and weather stay those of
+        // the current planet.
         match Turntable::start(
             &self.export_root(),
             self.collect_settings(),
-            self.build_uniforms(),
-            end,
+            self.turntable_target.clone(),
             self.turntable_frames,
             self.turntable_size,
         ) {
@@ -1309,7 +1326,13 @@ impl PlanetGenApp {
             return Ok(true);
         }
         let size = turntable.size;
-        let uniforms = turntable.next_uniforms();
+        // Each frame is the planet the eased parameters say it is: the physics
+        // model derives its climate again, while the ground and the weather
+        // maps stay those of the starting planet.
+        let planet = turntable.frame_file();
+        let angle = turntable.angle();
+        let mut uniforms = self.uniforms_for_planet(&planet);
+        turntable::spin_view(&mut uniforms, angle);
         let inputs = self
             .preview_inputs_with(uniforms)
             .ok_or("there is no terrain to show.")?;
@@ -4038,8 +4061,9 @@ if self.advanced_controls {                        widgets::instrument_row(
         });
         widgets::dim(
             ui,
-            "With a target, the air (pressure, moisture, haze, ozone, clouds) \
-             eases from this planet toward it during the turn.",
+            "With a target, the planet's parameters (pressure, gases, moisture, \
+             clouds, haze) ease toward it and every frame derives its climate \
+             from the physics again; the ground stays.",
         );
         ui.label(RichText::new("FRAMES").small().color(theme::TEXT_FAINT));
         let frames = [(60, "60"), (120, "120"), (240, "240"), (360, "360"), (480, "480")];

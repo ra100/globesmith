@@ -641,4 +641,4 @@ R (2026-12-30): a 15 s "Mars terraforming" animation — one rotation while the 
 
 | Task | 内容 | DoD | Depends | Status |
 |------|------|-----|---------|--------|
-| 31.1 | The turntable eases the atmosphere's scalar uniforms toward a chosen planet file during the turn (`turntable.rs` morph, target picker in the turntable section, a 360-frame chip for 15 s at 24 fps) | `morph_eases_the_air_between_the_two_planets`; a MARS → EARTH target renders as a PNG sequence and encodes to a 15 s video | - | cc:完了 |
+| 31.1 | The turntable eases the planet's parameters toward a chosen planet file during the turn and derives every frame's climate from the physics again (`turntable.rs` morph, target picker in the turntable section, a 360-frame chip for 15 s at 24 fps; `planet_capture --sequence --morph` headless) | `the_planet_eases_toward_the_target`; MARS → terraformed target renders as 360 PNG frames and encodes to a 15 s video | - | cc:完了 |

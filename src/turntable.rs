@@ -2,10 +2,16 @@
 //!
 //! The planet spins about its own tilted axis while the light and the camera
 //! stay put, so day and night sweep over the ground as they do in space.
+//!
+//! A turn can also carry a target planet: the air and climate parameters ease
+//! from the planet toward the target over the turn, and every frame derives
+//! its climate from the eased parameters again — so one rotation can show a
+//! world's air being rebuilt (terraforming). The ground itself, the baked
+//! terrain and weather fields, belong to the starting planet.
 
 use std::path::{Path, PathBuf};
 
-use crate::air_layers::AirLayer;
+use crate::gases::Composition;
 use crate::planet_file::PlanetFile;
 use crate::preview::PreviewUniforms;
 use crate::storage;
@@ -28,21 +34,18 @@ pub struct Turntable {
     pub started: web_time::Instant,
     /// The frame on its way back from the GPU, encoded as PNG.
     pub frame: Option<Pending<Result<Vec<u8>, String>>>,
-    uniforms: PreviewUniforms,
-    /// Air to ease toward over the turn (terraforming); `None` keeps every
-    /// frame's air as it is.
-    end: Option<PreviewUniforms>,
+    /// The planet the parameters ease toward (terraforming); `None` keeps the
+    /// planet as it is for every frame.
+    pub end: Option<PlanetFile>,
 }
 
 impl Turntable {
     /// Creates a new folder below `root` for the frames. `end`, when given,
-    /// is the air to ease toward: the atmosphere's scalar uniforms travel
-    /// from `uniforms` to `end` over the turn.
+    /// is the planet the parameters ease toward over the turn.
     pub fn start(
         root: &Path,
         planet: PlanetFile,
-        uniforms: PreviewUniforms,
-        end: Option<PreviewUniforms>,
+        end: Option<PlanetFile>,
         frames: u32,
         size: u32,
     ) -> std::io::Result<Self> {
@@ -57,23 +60,27 @@ impl Turntable {
             folder,
             started: web_time::Instant::now(),
             frame: None,
-            uniforms,
             end,
         })
     }
 
-    /// What to draw for the next frame.
-    pub fn next_uniforms(&self) -> PreviewUniforms {
-        let angle = std::f32::consts::TAU * self.written as f32 / self.frames as f32;
-        let mut uniforms = self.uniforms;
-        uniforms.rotation = spun(&uniforms.rotation, uniforms.axial_tilt_rad, angle);
-        if let Some(end) = &self.end {
-            // The first frame wears the start's air, the last the target's.
-            let last = (self.frames - 1).max(1) as f32;
-            let t = (self.written as f32 / last).clamp(0.0, 1.0);
-            uniforms = morphed(&uniforms, end, t * t * (3.0 - 2.0 * t));
+    /// The planet this frame renders: its parameters eased from the starting
+    /// planet toward the target by a smoothstep of the frame's place in the
+    /// turn. The first frame is the planet as it is, the last the target's.
+    pub fn frame_file(&self) -> PlanetFile {
+        match &self.end {
+            None => self.planet.clone(),
+            Some(end) => {
+                let last = (self.frames - 1).max(1) as f32;
+                let t = (self.written as f32 / last).clamp(0.0, 1.0);
+                lerp_planets(&self.planet, end, t * t * (3.0 - 2.0 * t))
+            }
         }
-        uniforms
+    }
+
+    /// The angle the planet has turned by so far, in radians.
+    pub fn angle(&self) -> f32 {
+        std::f32::consts::TAU * self.written as f32 / self.frames as f32
     }
 
     pub fn write_frame(&mut self, png: &[u8]) -> std::io::Result<()> {
@@ -100,6 +107,13 @@ impl Turntable {
 
 fn frame_name(number: u32) -> String {
     format!("frame_{number:04}.png")
+}
+
+/// Turns the view by the angle the planet has reached, about its own tilted
+/// pole. Callers build the frame's uniforms from [`Turntable::frame_file`]'s
+/// planet first; this only spins the rotation.
+pub fn spin_view(uniforms: &mut PreviewUniforms, angle: f32) {
+    uniforms.rotation = spun(&uniforms.rotation, uniforms.axial_tilt_rad, angle);
 }
 
 /// `<planet>-turntable`, numbered when it exists: a shorter turn written over
@@ -139,44 +153,49 @@ fn spun(rotation: &[[f32; 4]; 4], tilt: f32, angle: f32) -> [[f32; 4]; 4] {
     result
 }
 
-/// `a` eased toward `b` by `t`: the air's scalars that make a planet look
-/// more or less like its target. Everything else — terrain, seed, star,
-/// light, camera, weather fields — stays as it is.
-fn morphed(a: &PreviewUniforms, b: &PreviewUniforms, t: f32) -> PreviewUniforms {
+/// `a` eased toward `b` by `t`: the parameters that shape a world's air and
+/// climate, so that each frame's physics derives its own temperature, sea
+/// level, gases, sky and ice from them. The ground — mass, orbit, seed, the
+/// terrain scales — and the star stay, because the planet's baked fields
+/// belong to the starting planet.
+fn lerp_planets(a: &PlanetFile, b: &PlanetFile, t: f32) -> PlanetFile {
     let lerp = |x: f32, y: f32| x + (y - x) * t;
-    let mut out = a.clone();
-    out.atm_pressure = lerp(a.atm_pressure, b.atm_pressure);
-    out.ocean_level = lerp(a.ocean_level, b.ocean_level);
-    out.ocean_fraction = lerp(a.ocean_fraction, b.ocean_fraction);
-    out.base_temp_c = lerp(a.base_temp_c, b.base_temp_c);
-    out.atmosphere_density = lerp(a.atmosphere_density, b.atmosphere_density);
-    out.atmosphere_height = lerp(a.atmosphere_height, b.atmosphere_height);
-    out.haze = lerp(a.haze, b.haze);
-    out.haze_tint = lerp(a.haze_tint, b.haze_tint);
-    out.ozone = lerp(a.ozone, b.ozone);
-    out.rayleigh = lerp(a.rayleigh, b.rayleigh);
-    out.methane = lerp(a.methane, b.methane);
-    out.cloud_coverage = lerp(a.cloud_coverage, b.cloud_coverage);
-    out.cloud_opacity = lerp(a.cloud_opacity, b.cloud_opacity);
-    out.air_refraction = lerp(a.air_refraction, b.air_refraction);
-    out.high_layers = std::array::from_fn(|i| lerp_layer(&a.high_layers[i], &b.high_layers[i], t));
-    out
-}
-
-fn lerp_layer(a: &AirLayer, b: &AirLayer, t: f32) -> AirLayer {
-    let lerp = |x: f32, y: f32| x + (y - x) * t;
-    AirLayer {
-        radius: lerp(a.radius, b.radius),
-        spread: lerp(a.spread, b.spread),
-        depth: lerp(a.depth, b.depth),
-        asymmetry: lerp(a.asymmetry, b.asymmetry),
-        color: std::array::from_fn(|i| lerp(a.color[i], b.color[i])),
-        glow: lerp(a.glow, b.glow),
-        from_latitude: lerp(a.from_latitude, b.from_latitude),
-        hemisphere: lerp(a.hemisphere, b.hemisphere),
-        waves: lerp(a.waves, b.waves),
-        padding: lerp(a.padding, b.padding),
-    }
+    // An override set in only one of the two planets snaps at the halfway
+    // point: there is no in-between between a value and "follow the physics".
+    let opt = |x: Option<f32>, y: Option<f32>| match (x, y) {
+        (Some(x), Some(y)) => Some(lerp(x, y)),
+        (None, None) => None,
+        _ => if t < 0.5 { x } else { y },
+    };
+    let gases = match (&a.gases, &b.gases) {
+        (Some(start), Some(end)) => {
+            let mix = Composition {
+                n2: lerp(start.n2, end.n2),
+                o2: lerp(start.o2, end.o2),
+                ar: lerp(start.ar, end.ar),
+                co2: lerp(start.co2, end.co2),
+                ch4: lerp(start.ch4, end.ch4),
+                h2: lerp(start.h2, end.h2),
+                he: lerp(start.he, end.he),
+                so2: lerp(start.so2, end.so2),
+            };
+            mix.normalized().or(a.gases)
+        }
+        _ => if t < 0.5 { a.gases } else { b.gases },
+    };
+    PlanetFile {
+        water_loss: lerp(a.water_loss, b.water_loss),
+        climate_moisture: lerp(a.climate_moisture, b.climate_moisture),
+        cloud_coverage: lerp(a.cloud_coverage, b.cloud_coverage),
+        cloud_opacity: lerp(a.cloud_opacity, b.cloud_opacity),
+        haze: lerp(a.haze, b.haze),
+        haze_tint: lerp(a.haze_tint, b.haze_tint),
+        high_layers: lerp(a.high_layers, b.high_layers),
+        dust_override: opt(a.dust_override, b.dust_override),
+        pressure_override: opt(a.pressure_override, b.pressure_override),
+        gases,
+        ..a.clone()
+      }
 }
 
 #[cfg(test)]
@@ -240,20 +259,39 @@ mod tests {
     }
 
     #[test]
-    fn morph_eases_the_air_between_the_two_planets() {
-        let file = PlanetFile::default();
-        let derived = crate::scene::derived(&file);
-        let start = crate::scene::preview_uniforms(&file, &derived, None);
-        let mut end = start;
-        end.atm_pressure = start.atm_pressure + 2.0;
-        end.ocean_level = start.ocean_level - 0.25;
-        assert_eq!(morphed(&start, &end, 0.0).atm_pressure, start.atm_pressure);
-        assert_eq!(morphed(&start, &end, 1.0).atm_pressure, end.atm_pressure);
-        let mid = morphed(&start, &end, 0.5);
-        assert!((mid.atm_pressure - start.atm_pressure - 1.0).abs() < 1e-6);
-        assert!((mid.ocean_level - start.ocean_level + 0.125).abs() < 1e-6);
-        // The rotation and the star belong to neither morph.
-        assert_eq!(mid.rotation, start.rotation);
-        assert_eq!(mid.star_red, start.star_red);
+    fn the_planet_eases_toward_the_target() {
+        let mut start = PlanetFile::default();
+        start.planet_name = "Mars".to_owned();
+        start.pressure_override = Some(0.0064);
+        start.water_loss = 0.85;
+        let mut end = start.clone();
+        end.pressure_override = Some(0.5);
+        end.water_loss = 0.2;
+        end.gases = Some(Composition::EARTH);
+        let turntable = Turntable {
+            planet: start.clone(),
+            size: 64,
+            frames: 11,
+            written: 5, // halfway: t = 5/10, smoothstep keeps 0.5
+            folder: PathBuf::new(),
+            started: web_time::Instant::now(),
+            frame: None,
+            end: Some(end),
+        };
+        let mid = turntable.frame_file();
+        let eased = mid.pressure_override.expect("the pressure eases");
+        assert!((eased - 0.2532).abs() < 1e-4);
+        assert!((mid.water_loss - 0.525).abs() < 1e-4);
+        // The gas mix is only in the target: it snaps at the halfway point.
+        assert_eq!(mid.gases, Some(Composition::EARTH));
+        // The ground and the star do not move.
+        assert_eq!(mid.seed, start.seed);
+        assert_eq!(mid.star_distance_au, start.star_distance_au);
+        assert_eq!(mid.mass_earth, start.mass_earth);
+        // Without a target the planet stays as it is.
+        let mut plain = turntable;
+        plain.end = None;
+        assert_eq!(plain.frame_file(), start);
+        assert!((plain.angle() - std::f32::consts::TAU * 5.0 / 11.0).abs() < 1e-6);
     }
 }

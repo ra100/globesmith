@@ -23,6 +23,11 @@
 //!
 //! `--time FRAMES` also prints the GPU time of the app's frames, turning (the
 //! clouds are drawn anew) and with only the light moving (they are kept).
+//!
+//! `--sequence FRAMES --morph PLANET.json` writes a turning turntable as PNG
+//! frames into `OUT_DIR/NAME-turntable/`, easing the air toward the morph
+//! planet the way the app's turntable does. `--save-planet FILE` writes the
+//! planet (preset plus `--set` overrides) to FILE as a planet file.
 
 use std::sync::atomic::AtomicBool;
 
@@ -36,6 +41,7 @@ use planet_gen::{
     rivers::MeshCache,
     scene,
     terrain_compute::TectonicTerrain,
+    turntable::{spin_view, Turntable},
     weather::DEFAULT_WEATHER_RESOLUTION,
 };
 
@@ -182,8 +188,17 @@ fn capture(
     terrain_only: bool,
     timed_frames: u32,
     views: &[serde_json::Value],
+    sequence: u32,
+    morph: Option<&str>,
 ) {
     let derived = scene::derived(file);
+    println!(
+        "{name}: T={:.1}°C p={:.4} bar liquid_water={:.2} ocean={:.2}",
+        derived.base_temperature_c,
+        derived.surface_pressure_bar,
+        derived.liquid_water,
+        derived.ocean_fraction,
+    );
     let ocean_level = scene::sea_level(&derived, file.water_loss);
     let started = std::time::Instant::now();
     let ground = Ground::new(
@@ -267,6 +282,56 @@ fn capture(
             size,
         )
     };
+    if sequence > 0 {
+        let morph_path = morph.expect("--sequence needs --morph PLANET.json");
+        let end_file = planet_file::checked_load(
+            &std::fs::read_to_string(morph_path).expect("read the morph file"),
+        )
+        .expect("load the morph file");
+        let mut turntable = Turntable::start(
+            std::path::Path::new(out),
+            file.clone(),
+            Some(end_file),
+            sequence,
+            size,
+        )
+        .expect("start the turntable");
+        let started = std::time::Instant::now();
+        while !turntable.is_finished() {
+            // The planet this frame: parameters eased toward the target and
+            // the climate derived from the physics again. The ground and the
+            // weather maps stay those of `file`.
+            let planet = turntable.frame_file();
+            let mut uniforms =
+                scene::preview_uniforms(&planet, &scene::derived(&planet), Some(snapshot));
+            uniforms.zoom = 1.0;
+            uniforms.pan_x = 0.0;
+            uniforms.pan_y = 0.0;
+            uniforms.view_mode = 0;
+            spin_view(&mut uniforms, turntable.angle());
+            let pixels = render(&uniforms);
+            let mut png = Vec::new();
+            image::ImageEncoder::write_image(
+                image::codecs::png::PngEncoder::new(&mut png),
+                &pixels,
+                size,
+                size,
+                image::ExtendedColorType::Rgba8,
+            )
+            .expect("encode the frame");
+            turntable.write_frame(&png).expect("write the frame");
+            if turntable.written % 60 == 0 {
+                println!("{name}: frame {} of {sequence}", turntable.written);
+            }
+        }
+        println!(
+            "{name}: {} frames in {:.1}s → {}",
+            turntable.written,
+            started.elapsed().as_secs_f32(),
+            turntable.folder.display()
+        );
+        return;
+    }
     if !views.is_empty() {
         for (index, fields) in views.iter().enumerate() {
             let fields = fields.as_object().expect("--view is a JSON object");
@@ -562,7 +627,8 @@ fn main() {
         .expect(
             "planet_capture OUT_DIR [--preset NAME]... [--file PLANET.json]... [--size 768] \
              [--res 768] [--seed N] [--set FIELD=JSON]... [--terrain-only] [--export FACE_RES] \
-             [--time FRAMES] [--view FIELDS_JSON]...",
+             [--time FRAMES] [--view FIELDS_JSON]... [--save-planet FILE] \
+             [--sequence FRAMES --morph PLANET.json]...",
         )
         .clone();
     let value = |flag: &str| {
@@ -579,6 +645,9 @@ fn main() {
     let timed_frames: u32 = value("--time").map_or(0, |v| v.parse().expect("--time is a u32"));
     let export_resolution: Option<u32> =
         value("--export").map(|v| v.parse().expect("--export is a u32"));
+    let save_planet = value("--save-planet");
+    let sequence: u32 = value("--sequence").map_or(0, |v| v.parse().expect("--sequence is a u32"));
+    let morph = value("--morph");
     // Planet-file fields set on every planet, e.g. `--set crater_age_override=1.0`.
     let overrides: Vec<(String, serde_json::Value)> = args
         .windows(2)
@@ -642,6 +711,11 @@ fn main() {
             file.cloud_seed = seed.wrapping_add(1000);
         }
         file = with_fields(&file, overrides.iter().map(|(field, value)| (field, value)));
+        if let Some(path) = &save_planet {
+            let json = serde_json::to_string_pretty(&file).expect("serialize the planet file");
+            std::fs::write(path, json).expect("write the planet file");
+            println!("{name}: saved {path}");
+        }
         if let Some(face_resolution) = export_resolution {
             export(&gpu, &out, &name, &file, face_resolution);
         } else {
@@ -655,6 +729,8 @@ fn main() {
                 terrain_only,
                 timed_frames,
                 &views,
+                sequence,
+                morph.as_deref(),
             );
         }
     }
