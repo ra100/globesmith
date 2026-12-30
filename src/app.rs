@@ -2568,8 +2568,7 @@ impl PlanetGenApp {
     fn set_turntable_target(&mut self, file: Result<PlanetFile, String>) {
         match file {
             Ok(file) => {
-                self.turntable_result =
-                    Some((true, format!("Morph target: {}", file.planet_name)));
+                self.turntable_result = Some((true, format!("Morph target: {}", file.planet_name)));
                 self.turntable_target = Some(file);
             }
             Err(error) => {
@@ -4048,19 +4047,21 @@ if self.advanced_controls {                        widgets::instrument_row(
             return;
         }
 
-        ui.label(RichText::new("MORPH AIR TOWARD").small().color(theme::TEXT_FAINT));
-        ui.horizontal(|ui| {
-            match &self.turntable_target {
-                None => {
-                    if ui.button("choose planet file…").clicked() {
-                        self.load_turntable_target(ui.ctx());
-                    }
+        ui.label(
+            RichText::new("MORPH AIR TOWARD")
+                .small()
+                .color(theme::TEXT_FAINT),
+        );
+        ui.horizontal(|ui| match &self.turntable_target {
+            None => {
+                if ui.button("choose planet file…").clicked() {
+                    self.load_turntable_target(ui.ctx());
                 }
-                Some(file) => {
-                    ui.label(&file.planet_name);
-                    if ui.button("clear").clicked() {
-                        self.turntable_target = None;
-                    }
+            }
+            Some(file) => {
+                ui.label(&file.planet_name);
+                if ui.button("clear").clicked() {
+                    self.turntable_target = None;
                 }
             }
         });
@@ -4071,7 +4072,13 @@ if self.advanced_controls {                        widgets::instrument_row(
              from the physics again; the ground stays.",
         );
         ui.label(RichText::new("FRAMES").small().color(theme::TEXT_FAINT));
-        let frames = [(60, "60"), (120, "120"), (240, "240"), (360, "360"), (480, "480")];
+        let frames = [
+            (60, "60"),
+            (120, "120"),
+            (240, "240"),
+            (360, "360"),
+            (480, "480"),
+        ];
         if let Some(frames) = widgets::chip_bar(ui, &frames, self.turntable_frames) {
             self.turntable_frames = frames;
         }

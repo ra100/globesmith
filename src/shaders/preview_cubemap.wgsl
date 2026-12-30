@@ -2029,7 +2029,6 @@ fn compute_moisture(sphere_pos: vec3<f32>, height: f32, season: f32) -> f32 {
     return clamp(moisture, 0.0, 400.0);
 }
 
-
 // Clean grayscale elevation — pure height visualization
 // Maps terrain range (~-0.5 to ~0.8) to full 0..1 grayscale
 fn height_color(h: f32, ocean_level: f32) -> vec3<f32> {

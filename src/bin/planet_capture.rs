@@ -41,7 +41,7 @@ use planet_gen::{
     rivers::MeshCache,
     scene,
     terrain_compute::TectonicTerrain,
-    turntable::{spin_view, Turntable},
+    turntable::{Turntable, spin_view},
     weather::DEFAULT_WEATHER_RESOLUTION,
 };
 
@@ -257,7 +257,6 @@ fn capture(
         );
         renderer.upload_cloud_synthesis(gpu, &systems);
     };
-    upload_systems(file);
 
     if sequence > 0 {
         let morph_path = morph.expect("--sequence needs --morph PLANET.json");
@@ -282,8 +281,7 @@ fn capture(
             let planet = turntable.frame_file();
             let derived = scene::derived(&planet);
             let weather = Weather::new(gpu, &planet, terrain).expect("solve the frame's weather");
-            let mut uniforms =
-                scene::preview_uniforms(&planet, &derived, Some(weather.snapshot));
+            let mut uniforms = scene::preview_uniforms(&planet, &derived, Some(weather.snapshot));
             // The seas rise with the water the ice lets go, not all at once
             // when the pressure crosses the triple point.
             uniforms.ocean_level =
@@ -323,6 +321,7 @@ fn capture(
         );
         return;
     }
+    upload_systems(file);
     let Weather {
         snapshot,
         wind,

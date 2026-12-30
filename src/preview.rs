@@ -2233,7 +2233,8 @@ mod tests {
             camera_scale: 0.0,
             high_layers: [AirLayer::default(); LAYERS],
             lush: 0.0,
-            lush_pad: [0.0; 3],        }
+            lush_pad: [0.0; 3],
+        }
     }
 
     fn contour_fixture(resolution: u32) -> ([Vec<f32>; 6], [Vec<f32>; 6]) {

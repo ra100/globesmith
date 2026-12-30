@@ -99,11 +99,7 @@ pub fn terrain_sea_level(derived: &DerivedProperties, water_loss: f32) -> f32 {
 /// rise with the released inventory, not all at once when the pressure
 /// crosses the triple point. `release` is 0 while the ice holds and 1 once
 /// the inventory has settled; the turntable eases it over the late turn.
-pub fn sea_level_releasing(
-    derived: &DerivedProperties,
-    water_loss: f32,
-    release: f32,
-) -> f32 {
+pub fn sea_level_releasing(derived: &DerivedProperties, water_loss: f32, release: f32) -> f32 {
     let dry = DRY_SEA_LEVEL;
     let full = terrain_sea_level(derived, water_loss);
     dry + (full - dry) * release.clamp(0.0, 1.0)
@@ -551,7 +547,8 @@ pub fn preview_uniforms(
         show_cloud_shadows: flag(file.show_cloud_shadows),
         surface_seed: file.seed,
         lush: ((file.climate_moisture - 1.0) * 0.5).clamp(0.0, 1.0),
-        lush_pad: [0.0; 3],    }
+        lush_pad: [0.0; 3],
+    }
 }
 
 /// Lets `uniforms` see the planet through `placed` instead of the view of
