@@ -239,11 +239,6 @@ fn capture(
     renderer.upload_plates(gpu, &ground.plates, warp_seed, warp_strength);
     renderer.upload_rivers(gpu, ground.rivers.as_ref());
     let terrain_view = renderer.upload_terrain(gpu, terrain);
-    let Weather {
-        snapshot,
-        wind,
-        clouds,
-    } = Weather::new(gpu, file, terrain).expect("solve the weather");
     // The storm controls count too, over the weather solved for `file`.
     let upload_systems = |view: &PlanetFile| {
         let systems = weather_systems(
@@ -264,24 +259,6 @@ fn capture(
     };
     upload_systems(file);
 
-    let base = scene::preview_uniforms(file, &derived, Some(snapshot));
-    let base = PreviewUniforms {
-        zoom: 1.0,
-        pan_x: 0.0,
-        pan_y: 0.0,
-        view_mode: 0,
-        ..base
-    };
-    let render = |u: &PreviewUniforms| {
-        renderer.render(
-            gpu,
-            u,
-            &terrain_view,
-            Some(&wind.wind_continentality),
-            Some((&clouds.mass, &clouds.geometry)),
-            size,
-        )
-    };
     if sequence > 0 {
         let morph_path = morph.expect("--sequence needs --morph PLANET.json");
         let end_file = planet_file::checked_load(
@@ -298,18 +275,27 @@ fn capture(
         .expect("start the turntable");
         let started = std::time::Instant::now();
         while !turntable.is_finished() {
-            // The planet this frame: parameters eased toward the target and
-            // the climate derived from the physics again. The ground and the
-            // weather maps stay those of `file`.
+            // The planet this frame: parameters eased toward the target, the
+            // climate derived from the physics again, and wind and clouds
+            // solved from the eased planet too, so the air of each frame
+            // carries its own weather instead of `file`'s.
             let planet = turntable.frame_file();
+            let weather = Weather::new(gpu, &planet, terrain).expect("solve the frame's weather");
             let mut uniforms =
-                scene::preview_uniforms(&planet, &scene::derived(&planet), Some(snapshot));
+                scene::preview_uniforms(&planet, &scene::derived(&planet), Some(weather.snapshot));
             uniforms.zoom = 1.0;
             uniforms.pan_x = 0.0;
             uniforms.pan_y = 0.0;
             uniforms.view_mode = 0;
             spin_view(&mut uniforms, turntable.angle());
-            let pixels = render(&uniforms);
+            let pixels = renderer.render(
+                gpu,
+                &uniforms,
+                &terrain_view,
+                Some(&weather.wind.wind_continentality),
+                Some((&weather.clouds.mass, &weather.clouds.geometry)),
+                size,
+            );
             let mut png = Vec::new();
             image::ImageEncoder::write_image(
                 image::codecs::png::PngEncoder::new(&mut png),
@@ -332,6 +318,29 @@ fn capture(
         );
         return;
     }
+    let Weather {
+        snapshot,
+        wind,
+        clouds,
+    } = Weather::new(gpu, file, terrain).expect("solve the weather");
+    let base = scene::preview_uniforms(file, &derived, Some(snapshot));
+    let base = PreviewUniforms {
+        zoom: 1.0,
+        pan_x: 0.0,
+        pan_y: 0.0,
+        view_mode: 0,
+        ..base
+    };
+    let render = |u: &PreviewUniforms| {
+        renderer.render(
+            gpu,
+            u,
+            &terrain_view,
+            Some(&wind.wind_continentality),
+            Some((&clouds.mass, &clouds.geometry)),
+            size,
+        )
+    };
     if !views.is_empty() {
         for (index, fields) in views.iter().enumerate() {
             let fields = fields.as_object().expect("--view is a JSON object");
