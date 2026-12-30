@@ -204,6 +204,23 @@ fn pressure_at(t: f32, p0: f32, p1: f32) -> f32 {
     }
 }
 
+/// The dust a planet carries: its override, or the physics value its air
+/// gives — thin air lifts dust planet-wide, thick air and rain wash it out
+/// (the `dust` term of planet.rs). Resolving an override to a number lets
+/// the turn ease dust instead of snapping between a value and "follow the
+/// physics", which would flash the sky in a single frame.
+fn effective_dust(file: &PlanetFile) -> f32 {
+    if let Some(dust) = file.dust_override {
+        return dust.clamp(0.0, 1.0);
+    }
+    let ramp = |lo: f32, hi: f32, x: f32| {
+        let x = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let pressure = file.pressure_override.unwrap_or(0.0);
+    ramp(0.001, 0.004, pressure) * (1.0 - ramp(0.05, 0.5, pressure))
+}
+
 /// `a` eased toward `b` by `t`: the parameters that shape a world's air and
 /// climate, so that each frame's physics derives its own temperature, sea
 /// level, gases, sky and ice from them. The ground — mass, orbit, seed, the
@@ -218,13 +235,6 @@ fn lerp_planets(a: &PlanetFile, b: &PlanetFile, t: f32) -> PlanetFile {
     let at = |x: f32, y: f32, k: f32| x + (y - x) * k;
     let water_t = window(t, 0.45, 0.9);
     let wet_t = window(t, 0.55, 1.0);
-    // An override set in only one of the two planets snaps at the halfway
-    // point: there is no in-between between a value and "follow the physics".
-    let opt = |x: Option<f32>, y: Option<f32>| match (x, y) {
-        (Some(x), Some(y)) => Some(lerp(x, y)),
-        (None, None) => None,
-        _ => if t < 0.5 { x } else { y },
-    };
     let pressure = match (a.pressure_override, b.pressure_override) {
         (Some(start), Some(end)) => Some(pressure_at(t, start, end)),
         (x, y) => if t < 0.5 { x } else { y },
@@ -245,6 +255,19 @@ fn lerp_planets(a: &PlanetFile, b: &PlanetFile, t: f32) -> PlanetFile {
         }
         _ => if t < 0.5 { a.gases } else { b.gases },
     };
+    // Dust washes out as the rain begins, not in one frame. When both sides
+    // follow the physics, the eased pressure eases it on its own; when an
+    // override is involved, resolve it to a number and ease between them,
+    // instead of snapping a value against "follow the physics" at halfway.
+    let dust = match (a.dust_override, b.dust_override) {
+        (None, None) => None,
+        (Some(x), Some(y)) => Some(lerp(x, y)),
+        (x, y) => {
+            let from = x.unwrap_or_else(|| effective_dust(a));
+            let to = y.unwrap_or_else(|| effective_dust(b));
+            Some(at(from, to, water_t))
+        }
+    };
     PlanetFile {
         water_loss: at(a.water_loss, b.water_loss, water_t),
         climate_moisture: at(a.climate_moisture, b.climate_moisture, wet_t),
@@ -253,7 +276,7 @@ fn lerp_planets(a: &PlanetFile, b: &PlanetFile, t: f32) -> PlanetFile {
         haze: lerp(a.haze, b.haze),
         haze_tint: lerp(a.haze_tint, b.haze_tint),
         high_layers: at(a.high_layers, b.high_layers, wet_t),
-        dust_override: opt(a.dust_override, b.dust_override),
+        dust_override: dust,
         pressure_override: pressure,
         gases,
         ..a.clone()
@@ -406,5 +429,26 @@ mod tests {
         // Without a target there is nothing to release.
         turntable.end = None;
         assert!((turntable.water_release() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_dust_washes_out_without_a_flash() {
+        // A dusty world turning toward a clear one used to snap its dust at
+        // the halfway point, flashing the sky in a single frame. The dust now
+        // eases: consecutive frames across the old snap point barely differ.
+        let mut dusty = PlanetFile::default();
+        dusty.dust_override = None; // follow the physics
+        dusty.pressure_override = Some(0.0064); // thin air lifts the dust
+        let mut clear = dusty.clone();
+        clear.dust_override = Some(0.0);
+        clear.pressure_override = Some(1.2);
+        let dust = |t: f32| lerp_planets(&dusty, &clear, t).dust_override.expect("dust eases");
+        // Across the old halfway snap the dust changes by a sliver, not all.
+        let before = dust(0.49);
+        let after = dust(0.51);
+        assert!((before - after).abs() < 0.05, "{before} then {after}");
+        // It still starts dusty and ends clear.
+        assert!(dust(0.0) > 0.9, "starts dusty, got {}", dust(0.0));
+        assert!(dust(1.0) < 0.01, "ends clear, got {}", dust(1.0));
     }
 }
