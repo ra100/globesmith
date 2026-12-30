@@ -897,9 +897,14 @@ async fn smooth_courses(mesh: &Mesh, carved: &Carved, pacer: &mut Pacer) -> Vec<
     // Main tributary of every point.
     let mut upstream = vec![NONE; mesh.len()];
     for (point, &receiver) in carved.receiver.iter().enumerate() {
+        // Sinks have no downstream point and self-loops no other; both have
+        // no main tributary to look up.
+        if receiver == NONE || receiver as usize == point {
+            continue;
+        }
         let main = &mut upstream[receiver as usize];
         let flow = |point: u32| carved.flow[point as usize];
-        if receiver as usize != point && (*main == NONE || flow(*main) < flow(point as u32)) {
+        if *main == NONE || flow(*main) < flow(point as u32) {
             *main = point as u32;
         }
     }
