@@ -153,19 +153,64 @@ fn spun(rotation: &[[f32; 4]; 4], tilt: f32, angle: f32) -> [[f32; 4]; 4] {
     result
 }
 
+/// A phase of the turn: 0 before `from`, 1 after `to`, eased between.
+fn window(t: f32, from: f32, to: f32) -> f32 {
+    let x = ((t - from) / (to - from)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Where clouds stand in the turn: Mars keeps a little, the middle keeps a
+/// little more as the world warms, and the last phase fills the air with the
+/// target's weather — clouds never fully leave the sky.
+fn cloud_t(t: f32, start: f32, end: f32) -> f32 {
+    let middle = 0.08 * window(t, 0.1, 0.45) * (1.0 - window(t, 0.55, 1.0));
+    start + (end - start) * window(t, 0.6, 1.0) + middle
+}
+
+/// Pressure over the turn in three phases: polar ice creeps into the air,
+/// then outgassing thickens it, and only the last part brings the imported
+/// volatiles that finish the thickening. The creep keeps the air thin while
+/// the world is still frozen, so no sea can appear before the ice lets go.
+fn pressure_at(t: f32, p0: f32, p1: f32) -> f32 {
+    let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+    if p1 <= 0.06 {
+        return p0 + (p1 - p0) * ease(t);
+    }
+    let sublimation = (p0 + 0.002).min(0.008);
+    let outgassing = 0.06;
+    if t < 0.25 {
+        p0 + (sublimation - p0) * ease(t / 0.25)
+    } else if t < 0.6 {
+        sublimation + (outgassing - sublimation) * ease((t - 0.25) / 0.35)
+    } else {
+        outgassing + (p1 - outgassing) * ease((t - 0.6) / 0.4)
+    }
+}
+
 /// `a` eased toward `b` by `t`: the parameters that shape a world's air and
 /// climate, so that each frame's physics derives its own temperature, sea
 /// level, gases, sky and ice from them. The ground — mass, orbit, seed, the
 /// terrain scales — and the star stay, because the planet's baked fields
 /// belong to the starting planet.
+///
+/// The phases follow terraforming itself: the air thickens first, the water
+/// lets go of its ice once the world warms (from 45 % of the turn), and the
+/// wet air and clouds follow last (from 55 %).
 fn lerp_planets(a: &PlanetFile, b: &PlanetFile, t: f32) -> PlanetFile {
     let lerp = |x: f32, y: f32| x + (y - x) * t;
+    let at = |x: f32, y: f32, k: f32| x + (y - x) * k;
+    let water_t = window(t, 0.45, 0.9);
+    let wet_t = window(t, 0.55, 1.0);
     // An override set in only one of the two planets snaps at the halfway
     // point: there is no in-between between a value and "follow the physics".
     let opt = |x: Option<f32>, y: Option<f32>| match (x, y) {
         (Some(x), Some(y)) => Some(lerp(x, y)),
         (None, None) => None,
         _ => if t < 0.5 { x } else { y },
+    };
+    let pressure = match (a.pressure_override, b.pressure_override) {
+        (Some(start), Some(end)) => Some(pressure_at(t, start, end)),
+        (x, y) => if t < 0.5 { x } else { y },
     };
     let gases = match (&a.gases, &b.gases) {
         (Some(start), Some(end)) => {
@@ -184,15 +229,15 @@ fn lerp_planets(a: &PlanetFile, b: &PlanetFile, t: f32) -> PlanetFile {
         _ => if t < 0.5 { a.gases } else { b.gases },
     };
     PlanetFile {
-        water_loss: lerp(a.water_loss, b.water_loss),
-        climate_moisture: lerp(a.climate_moisture, b.climate_moisture),
-        cloud_coverage: lerp(a.cloud_coverage, b.cloud_coverage),
-        cloud_opacity: lerp(a.cloud_opacity, b.cloud_opacity),
+        water_loss: at(a.water_loss, b.water_loss, water_t),
+        climate_moisture: at(a.climate_moisture, b.climate_moisture, wet_t),
+        cloud_coverage: cloud_t(t, a.cloud_coverage, b.cloud_coverage),
+        cloud_opacity: at(a.cloud_opacity, b.cloud_opacity, wet_t),
         haze: lerp(a.haze, b.haze),
         haze_tint: lerp(a.haze_tint, b.haze_tint),
-        high_layers: lerp(a.high_layers, b.high_layers),
+        high_layers: at(a.high_layers, b.high_layers, wet_t),
         dust_override: opt(a.dust_override, b.dust_override),
-        pressure_override: opt(a.pressure_override, b.pressure_override),
+        pressure_override: pressure,
         gases,
         ..a.clone()
       }
@@ -259,6 +304,22 @@ mod tests {
     }
 
     #[test]
+    fn clouds_stay_in_the_sky_the_whole_turn() {
+        let mars = PlanetFile::default();
+        let mut target = mars.clone();
+        target.cloud_coverage = 0.5;
+        for frame in [0, 30, 90, 180, 270, 360] {
+            let t = frame as f32 / 360.0;
+            let coverage = cloud_t(t, mars.cloud_coverage, target.cloud_coverage);
+            assert!(coverage >= mars.cloud_coverage.min(target.cloud_coverage));
+            assert!(coverage <= mars.cloud_coverage.max(target.cloud_coverage) + 0.09);
+        }
+        // The turn starts at Mars's clouds and ends at the target's.
+        assert!((cloud_t(0.0, 0.15, 0.5) - 0.15).abs() < 1e-6);
+        assert!((cloud_t(1.0, 0.15, 0.5) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
     fn the_planet_eases_toward_the_target() {
         let mut start = PlanetFile::default();
         start.planet_name = "Mars".to_owned();
@@ -279,9 +340,12 @@ mod tests {
             end: Some(end),
         };
         let mid = turntable.frame_file();
+        // The pressure creeps first: at halfway it is still in the sublimation
+        // band (0.008 → 0.06 bar), nowhere near the halfway of 0.0064 → 0.5.
         let eased = mid.pressure_override.expect("the pressure eases");
-        assert!((eased - 0.2532).abs() < 1e-4);
-        assert!((mid.water_loss - 0.525).abs() < 1e-4);
+        assert!((0.008..0.06).contains(&eased));
+        // The water lets go late: barely moved at halfway.
+        assert!(mid.water_loss > 0.8);
         // The gas mix is only in the target: it snaps at the halfway point.
         assert_eq!(mid.gases, Some(Composition::EARTH));
         // The ground and the star do not move.
