@@ -580,6 +580,9 @@ mod tests {
             assert_eq!(program.outputs.len(), 3, "{preset}");
             // Those that `LiveSender` sends, the uniforms and the cloud columns.
             assert!(bindings(&program).iter().all(|&b| b < 18 && b != 2));
+            if version.draws_columns() {
+                assert!(bindings(&program).ends_with(&[16, 17]), "{preset}");
+            }
             assert_eq!(program.typedefs.matches("struct Uniforms").count(), 1);
         }
         let columns = translate(&elsewhere::columns_source(), "fs_cloud_columns");
