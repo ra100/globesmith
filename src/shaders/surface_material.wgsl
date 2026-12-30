@@ -59,21 +59,21 @@ fn surface_land_albedo(
     let wetness = max(rainfed, mix(rainfed, 105.0, river.x));
     let warmth = material_ramp(-12.0, 7.0, mean_temp);
     let tropical = material_ramp(16.0, 28.0, mean_temp);
-    let growth = mix(material_ramp(18.0, 85.0, wetness), material_ramp(15.0, 70.0, wetness), lush)
+    let growth = mix(material_ramp(18.0, 85.0, wetness), material_ramp(4.0, 24.0, wetness), lush)
         * warmth * water_supply;
-    let canopy = mix(material_ramp(55.0, 145.0, wetness), material_ramp(45.0, 120.0, wetness), lush)
+    let canopy = mix(material_ramp(55.0, 145.0, wetness), material_ramp(10.0, 40.0, wetness), lush)
         * material_ramp(-3.0, 13.0, mean_temp);
     let bare_sand = material_ramp(45.0, 10.0, wetness) * material_ramp(0.0, 20.0, mean_temp);
     var substrate = mix(province.soil, province.sand, bare_sand);
-    substrate *= mix(1.0, 0.64, material_ramp(40.0, 170.0, wetness));
+    substrate *= mix(1.0, 0.64, material_ramp(40.0, 170.0, wetness)) * mix(1.0, 0.75, lush);
     let dry_grass = mix(mix(vec3<f32>(0.23, 0.205, 0.085), vec3<f32>(0.29, 0.245, 0.105), tropical),
         mix(vec3<f32>(0.20, 0.19, 0.07), vec3<f32>(0.25, 0.22, 0.08), tropical), lush);
     let meadow = mix(mix(vec3<f32>(0.105, 0.14, 0.065), vec3<f32>(0.085, 0.135, 0.044), tropical),
-        mix(vec3<f32>(0.07, 0.155, 0.04), vec3<f32>(0.05, 0.145, 0.03), tropical), lush);
+        mix(vec3<f32>(0.14, 0.26, 0.06), vec3<f32>(0.12, 0.24, 0.05), tropical), lush);
     let grass = mix(dry_grass, meadow, material_ramp(30.0, 100.0, wetness));
-    let conifer = mix(vec3<f32>(0.029, 0.058, 0.038), vec3<f32>(0.018, 0.07, 0.028), lush);
-    let deciduous = mix(vec3<f32>(0.043, 0.091, 0.035), vec3<f32>(0.026, 0.11, 0.026), lush);
-    let rainforest = mix(vec3<f32>(0.023, 0.062, 0.030), vec3<f32>(0.012, 0.085, 0.018), lush);
+    let conifer = mix(vec3<f32>(0.029, 0.058, 0.038), vec3<f32>(0.06, 0.17, 0.06), lush);
+    let deciduous = mix(vec3<f32>(0.043, 0.091, 0.035), vec3<f32>(0.09, 0.23, 0.05), lush);
+    let rainforest = mix(vec3<f32>(0.023, 0.062, 0.030), vec3<f32>(0.07, 0.20, 0.05), lush);
     var forest = mix(conifer, deciduous, material_ramp(0.0, 14.0, mean_temp));
     forest = mix(forest, rainforest, tropical);
     forest *= 1.0 + province.variation * 0.18 + province.grain * 0.06;
@@ -91,7 +91,7 @@ fn surface_land_albedo(
     let treeless = 1.0 - material_ramp(mix(-5.0, -6.0, lush), mix(10.0, 6.0, lush),
         mean_temp + province.variation * 2.0);
     let steep = material_ramp(0.8, 3.5, slope);
-    let exposure = clamp(highland * treeless * 0.9 + steep * highland * 0.6, 0.0, 1.0);
+    let exposure = clamp(highland * treeless * 0.9 + steep * highland * mix(0.6, 0.15, lush), 0.0, 1.0);
     let rock = province.rock * (1.0 + province.variation * 0.13 + province.grain * 0.09);
     color = mix(color, rock, exposure);
 
