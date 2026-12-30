@@ -438,13 +438,10 @@ impl DerivedProperties {
             .map(|v| v.clamp(0.0, 1.0))
             .unwrap_or(stagnant_lid * shield_growth);
         // Thin air lifts dust planet-wide without rain to wash it out.
-        let dust = overrides.dust.map(|d| d.clamp(0.0, 1.0)).unwrap_or(
-            smoothstep(
-                AIRLESS_PRESSURE_BAR,
-                4.0 * AIRLESS_PRESSURE_BAR,
-                surface_pressure_bar,
-            ) * (1.0 - smoothstep(0.05, 0.5, surface_pressure_bar)),
-        );
+        let dust = overrides
+            .dust
+            .map(|d| d.clamp(0.0, 1.0))
+            .unwrap_or_else(|| air_borne_dust(surface_pressure_bar));
         let airless = 1.0
             - smoothstep(
                 0.1 * AIRLESS_PRESSURE_BAR,
@@ -578,6 +575,18 @@ fn giant_effective_temperature(distance_au: f32, mass_earth: f32) -> f32 {
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// The dust a planet's own air carries with no override: thin air lifts it
+/// planet-wide, thick air and rain wash it out. The turntable eases a
+/// turning world's dust through this too, so every eased frame answers the
+/// way the physics would instead of a second copy of the ramp drifting apart.
+pub fn air_borne_dust(pressure_bar: f32) -> f32 {
+    smoothstep(
+        AIRLESS_PRESSURE_BAR,
+        4.0 * AIRLESS_PRESSURE_BAR,
+        pressure_bar,
+    ) * (1.0 - smoothstep(0.05, 0.5, pressure_bar))
 }
 
 /// log10(insolation / shoreline insolation). The empirical cosmic shoreline
