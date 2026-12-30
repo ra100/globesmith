@@ -205,20 +205,17 @@ fn pressure_at(t: f32, p0: f32, p1: f32) -> f32 {
 }
 
 /// The dust a planet carries: its override, or the physics value its air
-/// gives — thin air lifts dust planet-wide, thick air and rain wash it out
-/// (the `dust` term of planet.rs). Resolving an override to a number lets
-/// the turn ease dust instead of snapping between a value and "follow the
-/// physics", which would flash the sky in a single frame.
+/// gives — [`crate::planet::air_borne_dust`], the same ramp the derived
+/// properties compute, so an eased frame answers the way the physics would.
+/// Resolving an override to a number lets the turn ease dust instead of
+/// snapping between a value and "follow the physics", which would flash the
+/// sky in a single frame.
 fn effective_dust(file: &PlanetFile) -> f32 {
     if let Some(dust) = file.dust_override {
         return dust.clamp(0.0, 1.0);
     }
-    let ramp = |lo: f32, hi: f32, x: f32| {
-        let x = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
-        x * x * (3.0 - 2.0 * x)
-    };
     let pressure = file.pressure_override.unwrap_or(0.0);
-    ramp(0.001, 0.004, pressure) * (1.0 - ramp(0.05, 0.5, pressure))
+    crate::planet::air_borne_dust(pressure)
 }
 
 /// `a` eased toward `b` by `t`: the parameters that shape a world's air and
@@ -237,7 +234,13 @@ fn lerp_planets(a: &PlanetFile, b: &PlanetFile, t: f32) -> PlanetFile {
     let wet_t = window(t, 0.55, 1.0);
     let pressure = match (a.pressure_override, b.pressure_override) {
         (Some(start), Some(end)) => Some(pressure_at(t, start, end)),
-        (x, y) => if t < 0.5 { x } else { y },
+        (x, y) => {
+            if t < 0.5 {
+                x
+            } else {
+                y
+            }
+        }
     };
     let gases = match (&a.gases, &b.gases) {
         (Some(start), Some(end)) => {
@@ -253,7 +256,13 @@ fn lerp_planets(a: &PlanetFile, b: &PlanetFile, t: f32) -> PlanetFile {
             };
             mix.normalized().or(a.gases)
         }
-        _ => if t < 0.5 { a.gases } else { b.gases },
+        _ => {
+            if t < 0.5 {
+                a.gases
+            } else {
+                b.gases
+            }
+        }
     };
     // Dust washes out as the rain begins, not in one frame. When both sides
     // follow the physics, the eased pressure eases it on its own; when an
@@ -280,7 +289,7 @@ fn lerp_planets(a: &PlanetFile, b: &PlanetFile, t: f32) -> PlanetFile {
         pressure_override: pressure,
         gases,
         ..a.clone()
-      }
+    }
 }
 
 #[cfg(test)]
@@ -361,10 +370,12 @@ mod tests {
 
     #[test]
     fn the_planet_eases_toward_the_target() {
-        let mut start = PlanetFile::default();
-        start.planet_name = "Mars".to_owned();
-        start.pressure_override = Some(0.0064);
-        start.water_loss = 0.85;
+        let start = PlanetFile {
+            planet_name: "Mars".to_owned(),
+            pressure_override: Some(0.0064),
+            water_loss: 0.85,
+            ..Default::default()
+        };
         let mut end = start.clone();
         end.pressure_override = Some(0.5);
         end.water_loss = 0.2;
@@ -404,8 +415,10 @@ mod tests {
         // The water lets go of its ice late in the turn, so the sea level
         // stays at the dry floor until then and only grows afterwards: no
         // ocean appears the moment the pressure crosses the triple point.
-        let mut start = PlanetFile::default();
-        start.planet_name = "Mars".to_owned();
+        let start = PlanetFile {
+            planet_name: "Mars".to_owned(),
+            ..Default::default()
+        };
         let mut end = start.clone();
         end.water_loss = 0.2;
         let mut turntable = Turntable {
@@ -436,13 +449,19 @@ mod tests {
         // A dusty world turning toward a clear one used to snap its dust at
         // the halfway point, flashing the sky in a single frame. The dust now
         // eases: consecutive frames across the old snap point barely differ.
-        let mut dusty = PlanetFile::default();
-        dusty.dust_override = None; // follow the physics
-        dusty.pressure_override = Some(0.0064); // thin air lifts the dust
+        let dusty = PlanetFile {
+            // No override: follow the physics, and thin air lifts the dust.
+            pressure_override: Some(0.0064),
+            ..Default::default()
+        };
         let mut clear = dusty.clone();
         clear.dust_override = Some(0.0);
         clear.pressure_override = Some(1.2);
-        let dust = |t: f32| lerp_planets(&dusty, &clear, t).dust_override.expect("dust eases");
+        let dust = |t: f32| {
+            lerp_planets(&dusty, &clear, t)
+                .dust_override
+                .expect("dust eases")
+        };
         // Across the old halfway snap the dust changes by a sliver, not all.
         let before = dust(0.49);
         let after = dust(0.51);
