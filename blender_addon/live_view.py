@@ -13,7 +13,7 @@ has drawn, behind the objects that stand in front of the planet.
 
 import base64
 import json
-import re
+import math
 import time
 
 import bpy
@@ -37,6 +37,18 @@ NOTICE_SECONDS = 0.3
 UNIFORMS = 0
 CLOUD_DEPTH = 14
 CLOUD_HEIGHTS = 15
+COARSER_DEPTH = 16
+COARSER_HEIGHTS = 17
+HEIGHT = 1
+DETAIL = 12
+DETAIL_PAGES = 13
+# The atlas of the fine terrain, in tiles. It takes 64 MB.
+ATLAS = (16, 32)
+# Tiles that are loaded at once.
+STRIP_TILES = 32
+# Where the rays of a view at rest pass the middle of a pixel, one drawing after the
+# other, as in the app's final pictures (`LAYER_SAMPLES` in preview.rs).
+SAMPLES = ((-0.125, -0.375), (0.375, -0.125), (-0.375, 0.125), (0.125, 0.375))
 
 COMPOSITE = """
 // A few steps of a depth buffer far away. A planet of real size is so far off that
@@ -44,22 +56,32 @@ COMPOSITE = """
 const float NUDGE = 2.5e-7;
 
 void main() {
-    vec4 color = texture(body, place);
-    vec3 passed = texture(air, place).rgb;
+    // Along the view, in planet radii, to a shell over the planet.
+    vec3 start = is_parallel ? vec3(ray, 0.0) : vec3(0.0);
+    vec3 toward = is_parallel ? vec3(0.0, 0.0, -1.0) : vec3(ray, -1.0);
+    float across = dot(toward, toward);
+    float nearest = dot(toward, middle - start) / across;
+    vec3 off = start + toward * nearest - middle;
+    // The engine spreads the edge of its own planet over a pixel more than the ground
+    // covers, so the ground is drawn a pixel larger.
+    float height = length(off);
+    vec2 outward = vec2(dFdx(height), dFdy(height));
+    float pixel = length(outward);
+    vec2 at = place;
+    if (pixel > 0.0 && abs(height - 1.0 - 0.75 * pixel) < 1.25 * pixel) {
+        vec2 inward = -outward / pixel;
+        at += inward.x * dFdx(place) + inward.y * dFdy(place);
+    }
+    vec4 color = texture(body, at) * share;
+    vec3 passed = texture(air, at).rgb * share;
     float depth = 1.0 - NUDGE;
     if (is_sun) {
         // As the app keeps the hue of a disk that is far too bright.
-        color.rgb = texture(sun, place).rgb * passed;
+        color.rgb = texture(sun, at).rgb * share * passed;
         float brightest = max(max(color.r, color.g), color.b);
         color.rgb *= min(24.0 / max(brightest, 1.0e-6), 1.0);
         color.a = brightest / (1.0 + brightest);
     } else {
-        // Along the view, in planet radii, to a shell over the planet.
-        vec3 start = is_parallel ? vec3(ray, 0.0) : vec3(0.0);
-        vec3 toward = is_parallel ? vec3(0.0, 0.0, -1.0) : vec3(ray, -1.0);
-        float across = dot(toward, toward);
-        float nearest = dot(toward, middle - start) / across;
-        vec3 off = start + toward * nearest - middle;
         float inside = max(shell * shell - dot(off, off), 0.0) / across;
         float z = -(nearest - sqrt(inside)) * radius;
         float w = is_parallel ? 1.0 : -z;
@@ -202,6 +224,9 @@ class Planet:
 
         self.planet = program(message["planet"])
         self.columns = program(message["columns"]) if message["columns"] else None
+        self.column_levels = program(message["column_levels"]) if message["column_levels"] else None
+        # Tells whose fine terrain fits.
+        self.ground = message["textures"][str(HEIGHT)]["file"]
         self.resources = {}
         for binding, texture in message["textures"].items():
             self.resources[int(binding)] = make(
@@ -224,17 +249,17 @@ class Planet:
         self.empty = _picture((1, 1))
         self.empty.clear(format="FLOAT", value=(0.0, 0.0, 0.0, 0.0))
 
-    def draw(self, view, side, square, size):
-        """Pictures of the planet, its air and the sun, `size` pixels large.
-        `square` is the part of a square view that they show, `side` the length
-        of that square in pixels."""
-        columns = [self.empty, self.empty]
+    def draw_columns(self, view, side, square, detail):
+        """The clouds over every pixel of a square view, and their coarser levels.
+        `square` is the part that the viewport shows, `side` the length of the square
+        in pixels."""
+        columns, coarser = [self.empty] * 2, [self.empty] * 2
         if view["columns"]:
             margin = view["margin"]
             length = side + 2 * margin
             columns = [_picture((length, length)) for _ in range(2)]
             uniforms = _uniforms(view["columns"])
-            resources = {**self.resources, UNIFORMS: uniforms, CLOUD_DEPTH: self.empty, CLOUD_HEIGHTS: self.empty}
+            resources = {**self.resources, **detail, UNIFORMS: uniforms}
             frame = gpu.types.GPUFrameBuffer(color_slots=columns)
             with frame.bind():
                 frame.clear(color=(0.0, 0.0, 0.0, 0.0))
@@ -245,14 +270,135 @@ class Planet:
                 gpu.state.scissor_set(left, top, width, height)
                 self.columns.draw(resources, (0.0, 0.0, 1.0, 1.0))
                 gpu.state.scissor_test_set(False)
+            coarser = [_picture((length, length // 2)) for _ in range(2)]
+            frame = gpu.types.GPUFrameBuffer(color_slots=coarser)
+            with frame.bind():
+                self.column_levels.draw(dict(enumerate(columns)), (0.0, 0.0, 1.0, 1.0))
+        return dict(zip((CLOUD_DEPTH, CLOUD_HEIGHTS, COARSER_DEPTH, COARSER_HEIGHTS), columns + coarser))
+
+    def draw(self, view, columns, square, size, detail):
+        """Pictures of the planet, its air and the sun, `size` pixels large."""
         pictures = [_picture(size) for _ in range(self.planet.outputs)]
-        uniforms = _uniforms(view["planet"])
-        resources = {**self.resources, UNIFORMS: uniforms, CLOUD_DEPTH: columns[0], CLOUD_HEIGHTS: columns[1]}
         frame = gpu.types.GPUFrameBuffer(color_slots=pictures)
         with frame.bind():
             frame.clear(color=(0.0, 0.0, 0.0, 0.0))
-            self.planet.draw(resources, square)
+        self.add(pictures, view, columns, square, detail)
         return pictures
+
+    def add(self, pictures, view, columns, square, detail):
+        """Draws once more and adds that to `pictures`."""
+        uniforms = _uniforms(view["planet"])
+        resources = {**self.resources, **detail, **columns, UNIFORMS: uniforms}
+        frame = gpu.types.GPUFrameBuffer(color_slots=pictures)
+        gpu.state.blend_set("ADDITIVE_PREMULT")
+        with frame.bind():
+            self.planet.draw(resources, square)
+        gpu.state.blend_set("NONE")
+
+
+class Detail:
+    """The fine terrain of the views, in tiles. The app sends which ones to show, and
+    their heights in files."""
+
+    def __init__(self):
+        self.offered = None
+        # Changes with what there is to draw.
+        self.count = 0
+        self.atlas = None
+        self.shader = None
+        self.page_table = None
+        self.pages = None
+        self.ground = None
+        # Slot by file, the longest unused first.
+        self.slots = {}
+
+    def offer(self, message):
+        self.offered = message
+
+    def prepare(self, ground):
+        """Loads what was offered for the planet with `ground`. True if there is
+        something new to draw."""
+        message = self.offered
+        if message is None or message["ground"] != ground:
+            return False
+        self.offered = None
+        if self.ground != ground:
+            self.ground, self.slots = ground, {}
+        paths = [path for _, path in message["pages"]]
+        points = message["points"]
+        try:
+            loaded = {path: np.fromfile(path, np.float16) for path in paths if path not in self.slots}
+        except FileNotFoundError:
+            # A newer message is on its way.
+            return False
+        if paths and self.atlas is None:
+            size = tuple(points * count for count in ATLAS)
+            self.atlas = gpu.types.GPUTexture(size, format="R16F")
+            self.atlas.filter_mode(True)
+            self.atlas.extend_mode("EXTEND")
+            self.shader = _tile_shader()
+        for path in paths:
+            if path in self.slots:
+                self.slots[path] = self.slots.pop(path)
+        most = ATLAS[0] * ATLAS[1]
+        free = sorted(set(range(most)) - set(self.slots.values()), reverse=True)
+        for path in loaded:
+            self.slots[path] = free.pop() if free else self.slots.pop(next(iter(self.slots)))
+        new = list(loaded)
+        for first in range(0, len(new), STRIP_TILES):
+            self._load(new[first:first + STRIP_TILES], loaded, points)
+        tiles = message["tiles"]
+        # The level, then a slot plus one for every tile, as in terrain_detail.rs.
+        pages = np.zeros(1 + 6 * 64 * 64, np.int32)
+        pages[0] = tiles
+        for page, path in message["pages"]:
+            pages[1 + page] = self.slots[path] + 1
+        self.page_table = pages
+        self.pages = _storage(pages) if tiles else None
+        self.count += 1
+        return True
+
+    def _load(self, paths, loaded, points):
+        """Copies tiles into the atlas. Blender's Python writes whole textures only,
+        so they are drawn there."""
+        numbers = np.concatenate([loaded[path] for path in paths]).astype(np.float32)
+        strip = gpu.types.GPUTexture(
+            (points, points * len(paths)), format="R16F", data=gpu.types.Buffer("FLOAT", numbers.size, numbers)
+        )
+        corners, texels = [], []
+        for index, path in enumerate(paths):
+            slot = self.slots[path]
+            column, row = slot % ATLAS[0], slot // ATLAS[0]
+            for x, y in ((0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)):
+                corners.append(((column + x) / ATLAS[0] * 2.0 - 1.0, (row + y) / ATLAS[1] * 2.0 - 1.0))
+                texels.append((x * points, (index + y) * points))
+        batch = batch_for_shader(self.shader, "TRIS", {"corner": corners, "texel": texels})
+        frame = gpu.types.GPUFrameBuffer(color_slots=[self.atlas])
+        gpu.state.blend_set("NONE")
+        with frame.bind():
+            self.shader.bind()
+            self.shader.uniform_sampler("strip", strip)
+            batch.draw(self.shader)
+
+    def resources(self, ground):
+        """What the shader reads for the planet with `ground`, if there is any."""
+        if self.pages is None or self.ground != ground:
+            return {}
+        return {DETAIL: self.atlas, DETAIL_PAGES: self.pages}
+
+
+def _tile_shader():
+    info = gpu.types.GPUShaderCreateInfo()
+    info.sampler(0, "FLOAT_2D", "strip")
+    interface = gpu.types.GPUStageInterfaceInfo("planetgen_tile")
+    interface.smooth("VEC2", "at")
+    info.vertex_out(interface)
+    info.vertex_in(0, "VEC2", "corner")
+    info.vertex_in(1, "VEC2", "texel")
+    info.fragment_out(0, "VEC4", "height")
+    info.vertex_source("void main() { gl_Position = vec4(corner, 0.0, 1.0); at = texel; }")
+    info.fragment_source("void main() { height = texelFetch(strip, ivec2(at), 0); }")
+    return gpu.shader.create_from_info(info)
 
 
 class Lens:
@@ -270,14 +416,20 @@ class Lens:
         self.middle = [sign * projection[axis][column] * self.half[axis] for axis in range(2)]
         # The app draws squares around the camera's axis.
         self.reach = max(abs(middle) + half for middle, half in zip(self.middle, self.half))
-        self.side = max(round(size[0] * self.reach / self.half[0]), 1)
+        self.side = size[0] * self.reach / self.half[0]
 
-    def square(self):
-        """The picture's part of the square: left, top, width and height from 0 to 1."""
+    def cloud_side(self, share=1.0):
+        """Pixels along the square, in steps that the coarser levels of the clouds
+        divide evenly."""
+        return min(max(math.ceil(self.side * share / 16.0), 1) * 16, MOST_CLOUD_PIXELS)
+
+    def square(self, sample=(0.0, 0.0), size=(1, 1)):
+        """The picture's part of the square: left, top, width and height from 0 to 1.
+        `sample` moves the picture by parts of a pixel, if it has `size` pixels."""
         (x, y), (width, height) = self.middle, self.half
         return (
-            0.5 + 0.5 * (x - width) / self.reach,
-            0.5 - 0.5 * (y + height) / self.reach,
+            0.5 + (0.5 * (x - width) - sample[0] * width / size[0]) / self.reach,
+            0.5 - (0.5 * (y + height) + sample[1] * height / size[1]) / self.reach,
             width / self.reach,
             height / self.reach,
         )
@@ -293,6 +445,7 @@ class Composite:
         info.push_constant("VEC4", "rays")
         info.push_constant("VEC3", "middle")
         info.push_constant("FLOAT", "shell")
+        info.push_constant("FLOAT", "share")
         info.push_constant("FLOAT", "radius")
         info.push_constant("VEC2", "projection")
         info.push_constant("BOOL", "is_parallel")
@@ -315,8 +468,8 @@ class Composite:
         self.shader = gpu.shader.create_from_info(info)
         self.triangle = _triangle(self.shader)
 
-    def draw(self, pictures, lens, planet, shell):
-        """`planet` is the matrix of the planet object, `shell` the radius of what
+    def draw(self, pictures, lens, planet, shell, samples=1):
+        """`pictures` hold the sum of `samples` drawings. `planet` is the matrix of the planet object, `shell` the radius of what
         else is drawn around it, in planet radii."""
         radius = planet.to_scale().x
         middle = (lens.turn @ planet.translation) / radius
@@ -329,6 +482,7 @@ class Composite:
         shader.uniform_float("rays", [length / unit for length in (*lens.middle, *lens.half)])
         shader.uniform_float("middle", middle)
         shader.uniform_float("shell", shell)
+        shader.uniform_float("share", 1.0 / samples)
         shader.uniform_float("radius", radius)
         shader.uniform_float("projection", (lens.projection[2][2], lens.projection[2][3]))
         shader.uniform_bool("is_parallel", lens.is_parallel)
@@ -352,6 +506,12 @@ class Drawn:
         # What they show, and at what size.
         self.content = None
         self.size = None
+        # How often it is drawn, and what for drawing it once more.
+        self.samples = 0
+        self.view = None
+        self.columns = None
+        # Where it was seen from last, and when that changed.
+        self.place = None
         self.moved = 0.0
 
 
@@ -365,13 +525,14 @@ class View:
         self.waiting = None
         self.since = 0.0
         self.drawn = {}
+        self.detail = Detail()
 
     def receive(self, message):
         """Takes over a planet from the app. Its files are read at once, because
         the app deletes them after the next one."""
         known = self.planet.made if self.planet is not None else {}
         files = dict(self.waiting[1]) if self.waiting is not None else {}
-        paths = [message["planet"], message["columns"], *message["buffers"].values()]
+        paths = [message["planet"], message["columns"], message["column_levels"], *message["buffers"].values()]
         paths += [texture["file"] for texture in message["textures"].values()]
         read = {}
         for path in paths:
@@ -387,17 +548,20 @@ class View:
         if self.waiting is None:
             return False
         message, files = self.waiting
-        return message["planet"] in files or message["columns"] in files
+        return any(message[name] in files for name in ("planet", "columns", "column_levels"))
 
     def prepare(self):
         """Puts the planet that waits on the GPU. True if there is a new one to draw."""
-        if self.waiting is None or (self.compiles() and time.monotonic() - self.since < NOTICE_SECONDS):
-            return False
-        (message, files), self.waiting = self.waiting, None
-        self.planet = Planet(message, files, self.planet)
-        if self.composite is None:
-            self.composite = Composite()
-        return True
+        has_changed = False
+        if self.waiting is not None and not (self.compiles() and time.monotonic() - self.since < NOTICE_SECONDS):
+            (message, files), self.waiting = self.waiting, None
+            self.planet = Planet(message, files, self.planet)
+            if self.composite is None:
+                self.composite = Composite()
+            has_changed = True
+        if self.planet is not None:
+            has_changed |= self.detail.prepare(self.planet.ground)
+        return has_changed
 
     def draw(self, key, lens, planet, shell, size, camera, ask):
         """Draws a viewport of `size` pixels. `ask` gets the app's uniforms for
@@ -406,22 +570,37 @@ class View:
             return False
         drawn = self.drawn.setdefault(key, Drawn())
         now = time.monotonic()
-        content = (json.dumps(camera), id(self.planet), size)
-        if content != drawn.content and drawn.content is not None:
-            drawn.moved = now
+        place = (json.dumps(camera), id(self.planet), size)
+        if place != drawn.place:
+            if drawn.place is not None:
+                drawn.moved = now
+            drawn.place = place
         is_moving = now - drawn.moved < REST_SECONDS
         share = min(MOVING_PIXELS / max(size), 1.0) if is_moving else 1.0
         pixels = tuple(max(round(length * share), 1) for length in size)
+        # Fine terrain that arrives does not count as a move.
+        content = (place, self.detail.count)
+        detail = self.detail.resources(self.planet.ground)
         if content != drawn.content or (pixels != drawn.size and not is_moving):
-            side = min(max(round(lens.side * share), 1), MOST_CLOUD_PIXELS)
-            view = ask(camera, side)
+            side = lens.cloud_side(share)
+            view = ask(camera, side, lens.cloud_side())
             if view is not None:
-                drawn.pictures = self.planet.draw(view, side, lens.square(), pixels)
+                columns = self.planet.draw_columns(view, side, lens.square(), detail)
+                drawn.pictures = self.planet.draw(view, columns, lens.square(SAMPLES[0], pixels), pixels, detail)
                 drawn.content, drawn.size = content, pixels
+                drawn.view, drawn.columns, drawn.samples = view, columns, 1
+        elif not is_moving and drawn.samples < len(SAMPLES):
+            # One at a time, so that a slow GPU does not hold up Blender for long.
+            square = lens.square(SAMPLES[drawn.samples], drawn.size)
+            self.planet.add(drawn.pictures, drawn.view, drawn.columns, square, detail)
+            drawn.samples += 1
         if drawn.pictures is None:
             return True
-        self.composite.draw(drawn.pictures, lens, planet, shell)
-        return drawn.size != size
+        self.composite.draw(drawn.pictures, lens, planet, shell, drawn.samples)
+        is_whole = drawn.size == size and drawn.samples == len(SAMPLES)
+        if is_whole:
+            drawn.view = drawn.columns = None
+        return not is_whole
 
     def forget(self, keys):
         """Drops the pictures of viewports that are gone."""

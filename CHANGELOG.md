@@ -20,6 +20,8 @@ behaviour).
   rings and auroras. Objects stand in front of it, behind it and behind its air. The maps
   still light the scene, and renders use them. App's Look in Viewport in the add-on's
   panel turns it off. **Update the app and the add-on together.**
+- Close up, that view gets the app's fine terrain and soft cloud shadows, and smooth
+  edges once it rests.
 
 ## [0.8.0] - 2026-12-27
 

@@ -33,6 +33,14 @@ first wait for R.
 | Moving | At most 1280 pixels wide, full size after 0.2 s of rest | Smooth on slower GPUs |
 | OpenGL | Not supported, with a note in the panel | The same shader draws wrong land there |
 
-Left for the second pull request of this step: the coarser levels of the cloud columns, the
-fine terrain tiles for close views, several rays per pixel at rest, and colors that follow
-the scene's view transform.
+Close views, in the second pull request:
+
+| Part | Choice | Why |
+|---|---|---|
+| Fine terrain | The app makes the tiles that a view needs (`Tiles`, with the preview's own `TileMaker`), one file each; Blender keeps the last 512 in an atlas | A view that moves on needs few new ones |
+| When | On a thread of its own, for the view's full size, all tiles of a view at once | Maps take many times as long; a view sharpens as a whole, not in squares |
+| Coarser clouds | Levels 1 to 4 side by side in one more texture (`cloud_column_levels_apart.wgsl`) | Blender's Python cannot write mip levels |
+| Smooth edges | Four rays per pixel at rest, one more with every redraw | A slow GPU does not hold up Blender for long |
+| Rim | The ground is drawn a pixel larger | The engine spreads the edge of its own planet over a pixel more, which showed as a light line around JUPITER in Material Preview |
+
+Not done: colors that follow the scene's view transform. The planet looks as in the app instead.

@@ -36,12 +36,13 @@ use crate::weather::DEFAULT_WEATHER_RESOLUTION;
 
 mod live_view;
 
-use live_view::{Fields, Live, LiveSender, LiveUniforms, View, ViewRequest};
+use crate::terrain_detail::DetailView;
+use live_view::{Detail, Fields, Live, LiveSender, LiveUniforms, Tiles, View, ViewRequest};
 
 /// Heights of the maps that Blender can ask for; the first is the quick one.
 pub const SIZES: [u32; 3] = [1024, 2048, 4096];
 /// Raised when an add-on for the former version cannot talk to the app.
-const PROTOCOL: u32 = 6;
+const PROTOCOL: u32 = 7;
 const FOLDER_PREFIX: &str = "planet-gen-live-";
 const LONGEST_LINE: u64 = 4096;
 /// New maps are made once a setting has not moved in Blender for this long.
@@ -236,6 +237,7 @@ enum Message<'a> {
     /// The layers of a frame are written, or why they are not.
     Drawn(&'a Drawn),
     Live(&'a Live),
+    Detail(&'a Detail),
     /// The live view has its fields, and Blender has had the maps for longer.
     UpToDate {},
     View(View),
@@ -353,6 +355,8 @@ struct State {
     fields: Option<Arc<Fields>>,
     /// What belongs to the fields that Blender has.
     live: Option<LiveUniforms>,
+    /// What Blender looked at last, for the fine terrain.
+    detail_view: Option<DetailView>,
     /// Counts the planets shown, so that a client knows which one it has.
     revision: u64,
     size: u32,
@@ -538,6 +542,7 @@ impl Bridge {
                 drawn: VecDeque::new(),
                 wants_fields: false,
                 fields_done: None,
+                detail_view: None,
                 fields: None,
                 live: None,
                 revision: 0,
@@ -553,7 +558,7 @@ impl Bridge {
             repaint: repaint.clone(),
         });
         let mut maker = MapMaker {
-            gpu: None,
+            gpu: Arc::default(),
             meshes,
             folder: folder.clone(),
             made: 0,
@@ -575,7 +580,7 @@ impl Bridge {
                         log::warn!("Blender link closed: {error}");
                     }
                     // Its memory is of no use until Blender comes back.
-                    maker.gpu = None;
+                    maker.gpu = Arc::default();
                 }
             })
             .map_err(|e| e.to_string())?;
@@ -789,8 +794,12 @@ fn serve(
                 }
                 if let Some(view) = &request.view {
                     // Blender waits for this in the middle of drawing.
-                    let answer = view.answer(shared.state().live.as_ref());
+                    let (answer, detail_view) = view.answer(shared.state().live.as_ref());
                     let _ = client.send(&Message::View(answer));
+                    if detail_view.is_some() {
+                        shared.state().detail_view = detail_view;
+                        shared.changed.notify_all();
+                    }
                     continue;
                 }
                 apply(&mut shared.state(), &request);
@@ -806,6 +815,7 @@ fn serve(
             state.drawn.clear();
             state.fields = None;
             state.live = None;
+            state.detail_view = None;
             state.drop_work();
             shared.changed.notify_all();
             shared.repaint.request_repaint();
@@ -815,7 +825,14 @@ fn serve(
                 log::warn!("no light and settings for Blender: {error}");
             }
         });
-        let result = send_maps_while_connected(shared, maker, &client);
+        let (gpu, folder) = (Arc::clone(&maker.gpu), maker.folder.clone());
+        let client = &client;
+        scope.spawn(move || {
+            if let Err(error) = send_tiles_while_connected(shared, &gpu, &folder, client) {
+                log::warn!("no fine terrain for Blender: {error}");
+            }
+        });
+        let result = send_maps_while_connected(shared, maker, client);
         // Ends the reading thread too.
         let _ = stream.shutdown(std::net::Shutdown::Both);
         result
@@ -986,6 +1003,51 @@ fn write_picture(path: &Path, picture: &Table) -> Result<(), String> {
     writer.finish()
 }
 
+/// Sends the fine terrain of the view that Blender draws. On a thread of its own,
+/// because the maps take many times as long.
+fn send_tiles_while_connected(
+    shared: &Shared,
+    gpu: &SharedGpu,
+    folder: &Path,
+    client: &Client<'_>,
+) -> Result<(), String> {
+    let mut tiles: Option<Tiles> = None;
+    loop {
+        let (fields, view) = {
+            let mut state = shared.state();
+            loop {
+                if !state.connected || state.closed {
+                    return Ok(());
+                }
+                if !state.app_busy
+                    && !state.blender_busy
+                    && let Some(fields) = &state.fields
+                    && let Some(view) = state.detail_view
+                    && !tiles
+                        .as_ref()
+                        .is_some_and(|tiles| tiles.are_of(fields) && tiles.are_done(view))
+                {
+                    break (Arc::clone(fields), view);
+                }
+                state = shared
+                    .changed
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+        };
+        let detail = gpu.run(&AtomicBool::new(false), |gpu| {
+            let tiles = match tiles.take() {
+                Some(kept) if kept.are_of(&fields) => tiles.insert(kept),
+                _ => tiles.insert(Tiles::new(gpu, &fields)),
+            };
+            tiles.update(gpu, view, folder)
+        })?;
+        if let Some(detail) = detail {
+            client.send(&Message::Detail(&detail))?;
+        }
+    }
+}
+
 fn send_maps_while_connected(
     shared: &Shared,
     maker: &mut MapMaker,
@@ -1132,9 +1194,41 @@ impl Client<'_> {
     }
 }
 
-/// Exports the maps on a GPU device of its own.
+/// The link's own GPU device, made when it is first needed.
+#[derive(Default)]
+struct SharedGpu(Mutex<Option<Arc<GpuContext>>>);
+
+impl SharedGpu {
+    fn run<T>(
+        &self,
+        cancel: &AtomicBool,
+        work: impl FnOnce(&GpuContext) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let current = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let gpu = {
+            let mut current = current();
+            match &*current {
+                Some(gpu) => Arc::clone(gpu),
+                None => {
+                    let gpu = Arc::new(GpuContext::new().map_err(|e| e.to_string())?);
+                    Arc::clone(current.insert(gpu))
+                }
+            }
+        };
+        // Running out of GPU memory panics inside wgpu; the app goes on.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&gpu)))
+            .unwrap_or_else(|_| Err("the GPU could not make this".to_owned()));
+        // After a failure the next work starts on a fresh device.
+        if result.is_err() && !cancel.load(Ordering::Relaxed) {
+            current().take_if(|current| Arc::ptr_eq(current, &gpu));
+        }
+        result
+    }
+}
+
+/// Exports the maps for Blender.
 struct MapMaker {
-    gpu: Option<GpuContext>,
+    gpu: Arc<SharedGpu>,
     meshes: MeshCache,
     folder: PathBuf,
     /// Number of the last folder of maps.
@@ -1161,7 +1255,7 @@ impl MapMaker {
         self.made += 1;
         let name = self.made.to_string();
         let config = live_config(planet, size, &self.folder, &name, self.meshes.clone());
-        let result = self.on_gpu(cancel, |gpu| {
+        let result = self.gpu.run(cancel, |gpu| {
             std::thread::scope(|scope| {
                 let (progress_tx, progress_rx) = std::sync::mpsc::channel();
                 scope.spawn(move || {
@@ -1208,28 +1302,9 @@ impl MapMaker {
         cancel: &AtomicBool,
     ) -> Result<Option<Arc<Fields>>, String> {
         let (meshes, folder) = (self.meshes.clone(), self.folder.clone());
-        self.on_gpu(cancel, |gpu| {
+        self.gpu.run(cancel, |gpu| {
             live_view::make_fields(gpu, planet, before, &meshes, &folder, cancel)
         })
-    }
-
-    fn on_gpu<T>(
-        &mut self,
-        cancel: &AtomicBool,
-        work: impl FnOnce(&GpuContext) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let gpu = match self.gpu.take() {
-            Some(gpu) => gpu,
-            None => GpuContext::new().map_err(|e| e.to_string())?,
-        };
-        // Running out of GPU memory panics inside wgpu; the app goes on.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&gpu)))
-            .unwrap_or_else(|_| Err("the GPU could not make the maps".to_owned()));
-        // After a failure the next work starts on a fresh device.
-        if result.is_ok() || cancel.load(Ordering::Relaxed) {
-            self.gpu = Some(gpu);
-        }
-        result
     }
 }
 
@@ -1397,7 +1472,7 @@ mod tests {
     /// that need no new fields.
     #[test]
     fn preview_gpu_blender_gets_what_it_draws_the_planet_from() {
-        const VIEW: &str = r#"{"view":{"number":7,"size":600,"camera":{"place":[0,3,0],
+        const VIEW: &str = r#"{"view":{"number":7,"size":600,"size_at_rest":600,"camera":{"place":[0,3,0],
             "right":[1,0,0],"up":[0,0,-1],"back":[0,1,0],"half":[0.5,0.5],"parallel":false}}}"#;
         let view = VIEW.replace('\n', "");
         let (bridge, folder) = bridge("live");
@@ -1425,6 +1500,18 @@ mod tests {
         let answer = client.next_of("view");
         assert_eq!(answer["number"], 7);
         assert!(answer["planet"].is_string() && answer["columns"].is_string());
+
+        // Close to the ground, its fine terrain follows.
+        client.send(&view.replace("[0,3,0]", "[0,1.1,0]"));
+        let detail = client.next_of("detail");
+        assert_eq!(detail["ground"], first["textures"]["1"]["file"]);
+        let pages = detail["pages"].as_array().expect("tiles");
+        let tiles = detail["tiles"].as_u64().expect("a number");
+        assert!(!pages.is_empty() && tiles >= 4);
+        for page in pages {
+            assert!(page[0].as_u64() < Some(6 * tiles * tiles));
+            assert_eq!(size(&page[1]), 256 * 256 * 2);
+        }
 
         // The light needs no new fields, a haze another shader.
         planet.light_azimuth += 30.0;

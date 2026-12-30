@@ -28,3 +28,34 @@ fn fs_main(in: VertexOutput) -> Columns {
         textureSampleLevel(heights_tex, linear_sampler, in.uv, 0.0),
     );
 }
+
+// Levels 1 to 4 at once, for cloud_column_levels_apart.wgsl: side by side in a
+// picture as wide as the finest level and half as high. That one is a multiple of
+// 16 pixels wide.
+@fragment
+fn fs_side_by_side(in: VertexOutput) -> Columns {
+    let side = f32(textureDimensions(depth_tex).x);
+    // Both in widths of the picture, as are the start and width of a level.
+    let place = in.uv * vec2<f32>(1.0, 0.5);
+    var texels = 2;
+    var width = 0.5;
+    while (texels < 16 && place.x >= 1.0 - width) {
+        texels *= 2;
+        width *= 0.5;
+    }
+    let inside = (place - vec2<f32>(1.0 - 2.0 * width, 0.0)) / width;
+    if (any(inside >= vec2<f32>(1.0))) { return Columns(vec4<f32>(0.0), vec4<f32>(0.0)); }
+    let corner = inside * side - 0.5 * f32(texels);
+    var sum = Columns(vec4<f32>(0.0), vec4<f32>(0.0));
+    // Between four texels each.
+    let taps = texels / 2;
+    for (var y = 0; y < taps; y++) {
+        for (var x = 0; x < taps; x++) {
+            let uv = (corner + 1.0 + 2.0 * vec2<f32>(vec2<i32>(x, y))) / side;
+            sum.depth += textureSampleLevel(depth_tex, linear_sampler, uv, 0.0);
+            sum.heights += textureSampleLevel(heights_tex, linear_sampler, uv, 0.0);
+        }
+    }
+    let share = 1.0 / f32(taps * taps);
+    return Columns(sum.depth * share, sum.heights * share);
+}

@@ -1017,10 +1017,10 @@ struct CloudColumn3d {
 fn cloud_column_over(direction: vec3<f32>, level: f32) -> CloudColumn3d {
     let pixel = cloud_column_pixel(picture_place(direction * cloud_column_radius(direction)));
     let uv = pixel / vec2<f32>(textureDimensions(cloud_column_depth_tex));
-    let depth = textureSampleLevel(cloud_column_depth_tex, height_sampler, uv, level).rgb;
+    let depth = cloud_column_depth(uv, level);
     // Most of the sky is clear, and there the heights don't matter.
     if (all(depth <= vec3<f32>(0.0))) { return CloudColumn3d(vec3<f32>(0.0), vec4<f32>(0.0)); }
-    return CloudColumn3d(depth, textureSampleLevel(cloud_column_heights_tex, height_sampler, uv, level));
+    return CloudColumn3d(depth, cloud_column_heights(uv, level));
 }
 
 struct CloudColumns {

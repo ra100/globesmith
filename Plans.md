@@ -631,7 +631,7 @@ R (2026-12-28): the planet inside Blender without maps sent there and back, for 
 | Task | 内容 | DoD | Depends | Status |
 |------|------|-----|---------|--------|
 | 30.1 | The planet live in the viewport with the app's own shader (`blender_shader.rs`, `bridge/live_view.rs`, `blender_addon/live_view.py`), calculated by the app | `preview_gpu_blender_gets_what_it_draws_the_planet_from`, `scripts/test_live_view.py`; EARTH, MARS and JUPITER match the app; objects stand in front of and behind the planet in a Blender 5.3 window | 29.4 | cc:完了 |
-| 30.2 | Close views in the viewport as sharp as in the app: fine terrain tiles, coarser cloud levels, view transform | Compared with the app in low orbit | 30.1 | cc:TODO |
+| 30.2 | Close views in the viewport as sharp as in the app: fine terrain tiles, coarser cloud levels, four rays per pixel at rest | `preview_gpu_blender_gets_what_it_draws_the_planet_from`; EARTH and MARS match the app in low orbit | 30.1 | cc:完了 |
 | 30.3 | Final render and light on the scene without files, step 2 of the plan | Waits for R | 30.2 | cc:TODO |
 | 30.4 | The app's Rust code inside the add-on, step 3 of the plan | Waits for R | 30.3 | cc:TODO |
 

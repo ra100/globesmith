@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Planet Gen Importer",
     "author": "Planet Gen",
-    "version": (1, 7, 0),
+    "version": (1, 8, 0),
     "blender": (4, 1, 0),
     "location": "View3D > Sidebar > Planet Gen",
     "description": "Follow the planet in the running Planet Gen app, or import its exported textures",
