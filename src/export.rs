@@ -889,6 +889,9 @@ pub struct AlbedoMapParams {
     pub rotation_rate: f32,
     /// Storms > Storm size, for the vortices of giants.
     pub storm_size: f32,
+    /// Delivered water: the climate moisture override above the physics,
+    /// 0 at or below the model's own budget, 1 beyond it.
+    pub lush: f32,
 }
 
 #[repr(C)]
@@ -2048,7 +2051,8 @@ fn cloud_export_uniforms(snapshot: WeatherSnapshot, cloud_thin_lift: f32) -> Pre
         camera_back: [0.0; 3],
         camera_scale: 0.0,
         high_layers: Default::default(),
-    }
+        lush: ((snapshot.moisture - 1.0) * 0.5).clamp(0.0, 1.0),
+        lush_pad: [0.0; 3],    }
 }
 
 fn create_cloud_export_height_texture(
@@ -4623,6 +4627,7 @@ async fn export_planet(
                 surface_pressure_bar: derived.surface_pressure_bar,
                 rotation_rate: earth_relative_rotation_rate(derived.rotation_rate_rad_s),
                 storm_size: config.weather.storm_size,
+                lush: ((config.weather.moisture - 1.0) * 0.5).clamp(0.0, 1.0),
             },
             16,
             &mut progress,
@@ -7460,7 +7465,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let lat = (uv.y - 0.5) * 3.14159265;
     let p = vec3<f32>(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon));
     var color = surface_land_albedo(p, fixture.seed, fixture.temp, fixture.moisture,
-        fixture.temp, fixture.elevation, fixture.slope, fixture.valley, fixture.water, vec2<f32>(0.0));
+        fixture.temp, fixture.elevation, fixture.slope, fixture.valley, fixture.water, vec2<f32>(0.0), 0.0);
     if (fixture.elevation < 0.0) {
         color = surface_ocean_albedo(p, fixture.seed, -fixture.elevation, fixture.temp);
     }
@@ -7751,6 +7756,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 surface_pressure_bar: 1.0,
                 rotation_rate: 1.0,
                 storm_size: 1.0,
+                lush: 0.0,
             },
         );
         // Rocky material is a function of position: tiles match the whole face.
@@ -7788,6 +7794,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 surface_pressure_bar: 1.0,
                 rotation_rate: 1.0,
                 storm_size: 1.0,
+                lush: 0.0,
             },
         );
         // Rocky frost and matte regolith follow position as well.

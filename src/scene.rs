@@ -536,7 +536,8 @@ pub fn preview_uniforms(
             .unwrap_or(derived.radius_km),
         show_cloud_shadows: flag(file.show_cloud_shadows),
         surface_seed: file.seed,
-    }
+        lush: ((file.climate_moisture - 1.0) * 0.5).clamp(0.0, 1.0),
+        lush_pad: [0.0; 3],    }
 }
 
 /// Lets `uniforms` see the planet through `placed` instead of the view of

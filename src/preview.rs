@@ -98,6 +98,11 @@ pub struct PreviewUniforms {
     /// Set by the renderer.
     pub camera_scale: f32,
     pub high_layers: [AirLayer; LAYERS],
+    /// Delivered water: the climate moisture override above the model's
+    /// budget, 0 at or below 1.0, 1 beyond 3.0. No preset exceeds 1.
+    pub lush: f32,
+    /// Keeps the struct a multiple of 16 bytes, as the WGSL struct is.
+    pub lush_pad: [f32; 3],
 }
 
 impl PreviewUniforms {
@@ -2227,7 +2232,8 @@ mod tests {
             camera_back: [0.0; 3],
             camera_scale: 0.0,
             high_layers: [AirLayer::default(); LAYERS],
-        }
+            lush: 0.0,
+            lush_pad: [0.0; 3],        }
     }
 
     fn contour_fixture(resolution: u32) -> ([Vec<f32>; 6], [Vec<f32>; 6]) {

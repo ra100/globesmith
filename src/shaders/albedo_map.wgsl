@@ -40,6 +40,7 @@ struct AlbedoParams {
     surface_pressure_bar: f32,
     rotation_rate: f32, // relative to Earth
     storm_size: f32,
+    lush: f32, // delivered water: the moisture override above the model's budget
 }
 
 @group(0) @binding(0) var<storage, read> heightmap: array<f32>;
@@ -192,7 +193,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let river = sample_river(params.face, uv);
         surface_color = surface_land_albedo(sphere_pos, params.seed, mean_temp,
             moisture, temp, land_height, relief.x, relief.y, params.ocean_fraction,
-            river_cover(river.xy, 0.0, map_pixel(full_res)) * vec2<f32>(1.0, 1.0 - river.z));
+            river_cover(river.xy, 0.0, map_pixel(full_res)) * vec2<f32>(1.0, 1.0 - river.z),
+            params.lush);
         surface_color = surface_sand_seas(surface_color, sphere_pos, params.seed, land_height,
             relief.x, params.ocean_fraction, params.rocky_dust);
         surface_color = mix(surface_color, surface_lake_albedo(sphere_pos, params.seed, temp),

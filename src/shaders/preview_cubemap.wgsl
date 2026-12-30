@@ -101,6 +101,10 @@ struct Uniforms {
     camera_back_z: f32,
     camera_scale: f32,     // angle that one unit of the picture spans at the camera's axis
     high_layers: array<AirLayer, 4>,
+    lush: f32,               // delivered water: the moisture override above the model's budget
+    lush_pad_a: f32,         // keeps the struct a multiple of 16 bytes
+    lush_pad_b: f32,
+    lush_pad_c: f32,
 }
 
 // A thin shell high in the air (air_layers.rs), lengths in planet radii.
@@ -2025,6 +2029,7 @@ fn compute_moisture(sphere_pos: vec3<f32>, height: f32, season: f32) -> f32 {
     return clamp(moisture, 0.0, 400.0);
 }
 
+
 // Clean grayscale elevation — pure height visualization
 // Maps terrain range (~-0.5 to ~0.8) to full 0..1 grayscale
 fn height_color(h: f32, ocean_level: f32) -> vec3<f32> {
@@ -2963,7 +2968,7 @@ fn shade_surface(ndc: vec2<f32>, sun_dir: vec3<f32>, s_color: vec3<f32>,
             if (rocky_regolith() < 1.0) {
                 surface_color = surface_land_albedo(rotated, uniforms.surface_seed, mean_temp,
                     mean_moisture_local, seasonal_temp_local, terrain_land_height,
-                    relief.x, relief.y, uniforms.ocean_fraction, stream);
+                    relief.x, relief.y, uniforms.ocean_fraction, stream, uniforms.lush);
                 surface_color = surface_sand_seas(surface_color, rotated, uniforms.surface_seed,
                     terrain_land_height, relief.x, uniforms.ocean_fraction, uniforms.rocky_dust);
             }
@@ -3059,7 +3064,7 @@ fn shade_surface(ndc: vec2<f32>, sun_dir: vec3<f32>, s_color: vec3<f32>,
                 debug_color = surface_land_albedo(rotated, uniforms.surface_seed,
                     mean_t, mean_m, mean_t, terrain_land_height, terrain_slope_value,
                     0.0, uniforms.ocean_fraction,
-                    stream);
+                    stream, uniforms.lush);
             }
             case 5u: {
                 if (is_ocean) {
