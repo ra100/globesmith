@@ -2,7 +2,7 @@
 //! sends the planet's fields and its own shader, translated, as files, and the
 //! uniforms for every view that Blender asks for.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -18,10 +18,11 @@ use crate::gpu::GpuContext;
 use crate::history::{Rebuild, rebuild_between};
 use crate::planet_file::PlanetFile;
 use crate::plates::PlateGpu;
-use crate::preview::elsewhere::{Version, ViewUniforms};
+use crate::preview::elsewhere::{self, Version, ViewUniforms};
 use crate::preview::{DEFAULT_PREVIEW_SIZE, PreviewUniforms, plate_motion_bytes};
 use crate::rivers::{MeshCache, RiverMap};
 use crate::scene;
+use crate::terrain_detail::{DetailView, TILE_POINTS, Tile, TileMaker};
 
 use super::LinkedCamera;
 
@@ -41,6 +42,11 @@ mod binding {
     pub const DETAIL: u32 = 12;
     pub const DETAIL_PAGES: u32 = 13;
 }
+
+/// Fine tiles made at once, before looking whether the view has changed.
+const TILE_BATCH: usize = 16;
+/// Tiles kept for views to come, 64 MB. As many as a view can show.
+const KEPT_TILES: usize = 512;
 
 /// A file for Blender that is deleted once nobody needs it. No two have the same
 /// path, so that Blender knows what it has loaded.
@@ -187,12 +193,125 @@ pub(super) fn make_fields(
     })))
 }
 
+/// The message with the fine terrain of a view, over the ground whose heights are
+/// in the file `ground`.
+#[derive(Debug, Serialize)]
+pub(super) struct Detail {
+    ground: Arc<SentFile>,
+    /// Tiles along a cube face, 0 if the ground is fine enough without them.
+    tiles: u32,
+    /// Points along a tile.
+    points: u32,
+    /// Place in the shader's page table and heights of each tile. Tiles that Blender
+    /// had before have the same file again.
+    pages: Vec<(usize, Arc<SentFile>)>,
+}
+
+/// Makes the fine terrain of the views that Blender draws.
+pub(super) struct Tiles {
+    ground: Arc<SentGround>,
+    maker: TileMaker,
+    /// With the time of last use.
+    files: HashMap<Tile, (Arc<SentFile>, u64)>,
+    clock: u64,
+    view: Option<DetailView>,
+    wanted: BTreeSet<Tile>,
+    /// What Blender shows.
+    sent: BTreeSet<Tile>,
+    is_done: bool,
+}
+
+impl Tiles {
+    pub(super) fn new(gpu: &GpuContext, fields: &Fields) -> Self {
+        let ground = Arc::clone(&fields.ground);
+        Self {
+            maker: ground.ground.tile_maker(gpu, &fields.planet),
+            ground,
+            files: HashMap::new(),
+            clock: 0,
+            view: None,
+            wanted: BTreeSet::new(),
+            sent: BTreeSet::new(),
+            is_done: false,
+        }
+    }
+
+    pub(super) fn are_of(&self, fields: &Fields) -> bool {
+        Arc::ptr_eq(&self.ground, &fields.ground)
+    }
+
+    /// Whether Blender has all tiles for `view`.
+    pub(super) fn are_done(&self, view: DetailView) -> bool {
+        self.is_done && self.view == Some(view)
+    }
+
+    /// Makes a batch of tiles for `view`. The message comes with the last of them, so
+    /// that a view sharpens as a whole and not in squares.
+    pub(super) fn update(
+        &mut self,
+        gpu: &GpuContext,
+        view: DetailView,
+        folder: &Path,
+    ) -> Result<Option<Detail>, String> {
+        if self.view != Some(view) {
+            self.view = Some(view);
+            self.wanted = self.maker.wanted(&view);
+        }
+        self.clock += 1;
+        let mut missing = Vec::new();
+        for tile in &self.wanted {
+            match self.files.get_mut(tile) {
+                Some((_, used)) => *used = self.clock,
+                None => missing.push(*tile),
+            }
+        }
+        self.is_done = missing.len() <= TILE_BATCH;
+        missing.truncate(TILE_BATCH);
+        if !missing.is_empty() {
+            let heights = self.maker.read(gpu, &missing)?;
+            for (tile, heights) in missing.into_iter().zip(heights) {
+                let file = SentFile::new(folder, &heights)?;
+                self.files.insert(tile, (file, self.clock));
+            }
+        }
+        if !self.is_done || self.wanted == self.sent {
+            return Ok(None);
+        }
+        self.sent.clone_from(&self.wanted);
+        self.drop_oldest();
+        Ok(Some(Detail {
+            ground: Arc::clone(&self.ground.height.file),
+            tiles: self.wanted.first().map_or(0, |tile| tile.tiles),
+            points: TILE_POINTS,
+            pages: self
+                .wanted
+                .iter()
+                .map(|tile| (tile.page(), Arc::clone(&self.files[tile].0)))
+                .collect(),
+        }))
+    }
+
+    fn drop_oldest(&mut self) {
+        let excess = self.files.len().saturating_sub(KEPT_TILES);
+        let mut times: Vec<u64> = self.files.values().map(|(_, used)| *used).collect();
+        times.sort_unstable();
+        if let Some(&last) = excess.checked_sub(1).and_then(|index| times.get(index)) {
+            // Those of the last view have the newest time, and are never too many.
+            let clock = self.clock;
+            self.files
+                .retain(|_, (_, used)| *used > last || *used == clock);
+        }
+    }
+}
+
 /// The message with all that Blender draws the planet from, except its views.
 #[derive(Debug, Clone, Serialize)]
 pub(super) struct Live {
     planet: Arc<SentFile>,
     /// Draws the clouds of a view ahead of the planet, if it has any.
     columns: Option<Arc<SentFile>>,
+    /// Draws the coarser levels of the clouds.
+    column_levels: Option<Arc<SentFile>>,
     textures: HashMap<u32, Texture>,
     buffers: HashMap<u32, Arc<SentFile>>,
 }
@@ -203,7 +322,8 @@ pub(super) struct LiveSender {
     /// The fields that Blender has, and the settings it draws them with.
     sent: Option<(Arc<Fields>, PlanetFile)>,
     planet_programs: HashMap<Version, Arc<SentFile>>,
-    columns_program: Option<Arc<SentFile>>,
+    /// Draw the clouds of a view and their coarser levels.
+    columns_programs: Option<[Arc<SentFile>; 2]>,
     air: Option<(Atmosphere, [Texture; 3])>,
     systems: Option<(Vec<u8>, Arc<SentFile>)>,
     no_detail: Option<(Texture, Arc<SentFile>)>,
@@ -218,7 +338,7 @@ impl LiveSender {
             folder: folder.to_owned(),
             sent: None,
             planet_programs: HashMap::new(),
-            columns_program: None,
+            columns_programs: None,
             air: None,
             systems: None,
             no_detail: None,
@@ -260,10 +380,11 @@ impl LiveSender {
         let ground = &fields.ground;
         let systems = fields::weather_systems(&planet, &ground.ground.terrain);
         let version = Version::new(&uniforms, systems.strength() > 0.0);
-        let columns = version
-            .draws_columns()
-            .then(|| self.columns_program())
-            .transpose()?;
+        let [columns, column_levels] = if version.draws_columns() {
+            self.columns_programs()?.map(Some)
+        } else {
+            [None, None]
+        };
         let mut textures = HashMap::from([
             (binding::HEIGHT, ground.height.clone()),
             (binding::RIVERS, ground.rivers.clone()),
@@ -278,6 +399,7 @@ impl LiveSender {
         let live = Live {
             planet: self.planet_program(version)?,
             columns,
+            column_levels,
             textures,
             buffers: HashMap::from([
                 (binding::PLATES, Arc::clone(&ground.plates)),
@@ -314,16 +436,16 @@ impl LiveSender {
         Ok(program)
     }
 
-    fn columns_program(&mut self) -> Result<Arc<SentFile>, String> {
-        let program = match &self.columns_program {
-            Some(program) => Arc::clone(program),
-            None => self.program(
-                &crate::preview::elsewhere::columns_source(),
-                "fs_cloud_columns",
-            )?,
+    fn columns_programs(&mut self) -> Result<[Arc<SentFile>; 2], String> {
+        let programs = match &self.columns_programs {
+            Some(programs) => programs.clone(),
+            None => [
+                self.program(&elsewhere::columns_source(), "fs_cloud_columns")?,
+                self.program(elsewhere::COLUMN_LEVELS_SOURCE, "fs_side_by_side")?,
+            ],
         };
-        self.columns_program = Some(Arc::clone(&program));
-        Ok(program)
+        self.columns_programs = Some(programs.clone());
+        Ok(programs)
     }
 
     fn air_tables(&mut self, uniforms: &PreviewUniforms) -> Result<[Texture; 3], String> {
@@ -350,7 +472,7 @@ impl LiveSender {
         Ok(file)
     }
 
-    /// An empty atlas and page table: only the app has the fine terrain so far.
+    /// An empty atlas and page table, for as long as no [`Detail`] fits the ground.
     fn no_detail(&mut self) -> Result<(Texture, Arc<SentFile>), String> {
         if let Some(detail) = &self.no_detail {
             return Ok(detail.clone());
@@ -382,6 +504,8 @@ pub(super) struct ViewRequest {
     camera: LinkedCamera,
     /// Pixels along one side of the square around the view.
     size: u32,
+    /// The same once the view rests, which the fine terrain is for.
+    size_at_rest: u32,
 }
 
 /// Uniforms for [`ViewRequest`], base64 of the bytes that the shader reads.
@@ -395,27 +519,35 @@ pub(super) struct View {
 }
 
 impl ViewRequest {
-    pub(super) fn answer(&self, live: Option<&LiveUniforms>) -> View {
+    /// The uniforms, and the view that its fine terrain is for.
+    pub(super) fn answer(&self, live: Option<&LiveUniforms>) -> (View, Option<DetailView>) {
+        let sizes = 1..=LARGEST_VIEW;
         let uniforms = live
-            .filter(|_| (1..=LARGEST_VIEW).contains(&self.size))
+            .filter(|_| sizes.contains(&self.size) && sizes.contains(&self.size_at_rest))
             .zip(self.camera.framed())
             .map(|(live, framed)| {
                 let mut uniforms = live.uniforms;
                 scene::look_through(&mut uniforms, &live.planet, &framed.camera, framed.star);
-                (ViewUniforms::new(&uniforms, self.size), live.draws_columns)
+                (
+                    ViewUniforms::new(&uniforms, self.size),
+                    live.draws_columns,
+                    DetailView::new(&uniforms, self.size_at_rest),
+                )
             });
         let encoded = |uniforms: &PreviewUniforms| {
             base64::engine::general_purpose::STANDARD.encode(bytemuck::bytes_of(uniforms))
         };
-        View {
+        let detail = uniforms.as_ref().map(|(_, _, detail)| *detail);
+        let view = View {
             number: self.number,
-            planet: uniforms.as_ref().map(|(view, _)| encoded(&view.planet)),
+            planet: uniforms.as_ref().map(|(view, ..)| encoded(&view.planet)),
             columns: uniforms
                 .as_ref()
-                .filter(|(_, draws_columns)| *draws_columns)
-                .map(|(view, _)| encoded(&view.columns)),
-            margin: uniforms.map_or(0, |(view, _)| view.margin),
-        }
+                .filter(|(_, draws_columns, _)| *draws_columns)
+                .map(|(view, ..)| encoded(&view.columns)),
+            margin: uniforms.map_or(0, |(view, ..)| view.margin),
+        };
+        (view, detail)
     }
 }
 
@@ -447,13 +579,12 @@ mod tests {
             let program = translate(&version.planet_source(), "fs_layers");
             assert_eq!(program.outputs.len(), 3, "{preset}");
             // Those that `LiveSender` sends, the uniforms and the cloud columns.
-            assert!(bindings(&program).iter().all(|&b| b < 16 && b != 2));
+            assert!(bindings(&program).iter().all(|&b| b < 18 && b != 2));
             assert_eq!(program.typedefs.matches("struct Uniforms").count(), 1);
         }
-        let columns = translate(
-            &crate::preview::elsewhere::columns_source(),
-            "fs_cloud_columns",
-        );
+        let columns = translate(&elsewhere::columns_source(), "fs_cloud_columns");
         assert_eq!(columns.outputs.len(), 2);
+        let levels = translate(elsewhere::COLUMN_LEVELS_SOURCE, "fs_side_by_side");
+        assert_eq!((bindings(&levels), levels.outputs.len()), (vec![0, 1], 2));
     }
 }

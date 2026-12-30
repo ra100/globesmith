@@ -15,6 +15,7 @@ use crate::terrain_compute::{
     DynamicsTextures, TectonicTerrain, TerrainComputePipeline, WindFieldPipeline,
     earth_relative_rotation_rate,
 };
+use crate::terrain_detail::TileMaker;
 use crate::weather::{
     DEFAULT_WEATHER_RESOLUTION, WeatherFieldPipeline, WeatherSnapshot, WeatherTextures,
 };
@@ -28,11 +29,28 @@ pub struct Ground {
     /// Seed and strength of the plates' ragged edges.
     pub plate_warp: (u32, f32),
     pub terrain: TectonicTerrain,
+    /// The terrain before rivers shaped it, if any did.
+    pub raw: Option<TectonicTerrain>,
     /// None on planets without water.
     pub rivers: Option<RiverMap>,
 }
 
 impl Ground {
+    /// Makes finer tiles of this ground, which `file` describes.
+    pub fn tile_maker(&self, gpu: &GpuContext, file: &PlanetFile) -> TileMaker {
+        let derived = scene::derived(file);
+        let mut maker = TileMaker::new(gpu, TerrainComputePipeline::new(gpu));
+        maker.set_terrain(
+            gpu,
+            &self.plates,
+            scene::terrain_params(file, &derived),
+            self.terrain.resolution,
+            scene::terrain_sea_level(&derived, file.water_loss),
+        );
+        maker.set_carving(gpu, self.raw.as_ref(), &self.terrain);
+        maker
+    }
+
     /// Makes the ground with `resolution` texels along a cube face. None once
     /// `cancel` is set.
     pub fn new(
@@ -60,6 +78,7 @@ impl Ground {
             file.glaciers,
         );
         let mut river_map = None;
+        let mut raw = None;
         if rivers.flow() && !cancel.load(Ordering::Relaxed) {
             // Rivers are the same at every resolution.
             let relief = (resolution != RiverNetwork::RELIEF_RESOLUTION).then(|| {
@@ -82,6 +101,7 @@ impl Ground {
                 &mut pacer,
             ));
             if let Some(network) = network {
+                raw = Some(terrain.clone());
                 pollster::block_on(network.carve(&mut terrain, &mut pacer));
                 river_map = Some(pollster::block_on(network.map(&mut pacer)));
             }
@@ -90,6 +110,7 @@ impl Ground {
             plates,
             plate_warp: (params.seed, params.warp_strength),
             terrain,
+            raw,
             rivers: river_map,
         }))
     }

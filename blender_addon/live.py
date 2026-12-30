@@ -24,7 +24,7 @@ from mathutils import Vector
 
 from . import air, cloud_bridge, controls, layers, live_view
 
-PROTOCOL = 6
+PROTOCOL = 7
 SIZES = (
     ("1024", "1K", "Quick maps, 2048 x 1024"),
     ("2048", "2K", "4096 x 2048"),
@@ -130,11 +130,13 @@ class Link:
         early, self.early = self.early, []
         return early + self._arrived()
 
-    def ask_view(self, camera, side):
-        """The app's uniforms for a square view, or None if it does not answer."""
+    def ask_view(self, camera, side, side_at_rest):
+        """The app's uniforms for a square view, or None if it does not answer.
+        The fine terrain for it follows later, in a message of its own."""
         self.views += 1
         try:
-            self.send({"view": {"number": self.views, "camera": camera, "size": side}})
+            view = {"number": self.views, "camera": camera, "size": side, "size_at_rest": side_at_rest}
+            self.send({"view": view})
             until = time.monotonic() + live_view.ANSWER_SECONDS
             while (left := until - time.monotonic()) > 0.0:
                 select.select([self.socket], [], [], left)
@@ -410,6 +412,8 @@ def _handle(message):
         # Its files may be gone if a newer one is on its way.
         with contextlib.suppress(FileNotFoundError):
             _link.view.receive(message["live"])
+    elif "detail" in message:
+        _link.view.detail.offer(message["detail"])
     elif "up_to_date" in message:
         _set_status("Up to date")
     elif "light" in message:

@@ -22,11 +22,13 @@ use crate::terrain_compute::{
 };
 
 /// Points along one side of a tile, and the steps between them.
-const TILE_POINTS: u32 = 256;
+pub const TILE_POINTS: u32 = 256;
 const TILE_STEPS: u32 = TILE_POINTS - 1;
 /// Tiles per face side of the coarsest and the finest level.
 const MIN_TILES: u32 = 4;
 const MAX_TILES: u32 = 64;
+/// Tiles of all faces at the finest level.
+pub const MOST_PAGES: u32 = 6 * MAX_TILES * MAX_TILES;
 /// Slots of the atlas, which takes 64 MB. `preview_cubemap.wgsl` derives the
 /// columns from the texture's width.
 const ATLAS_COLUMNS: u32 = 16;
@@ -108,9 +110,9 @@ impl DetailView {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct Tile {
+pub struct Tile {
     /// Tiles per face side of its level.
-    tiles: u32,
+    pub tiles: u32,
     face: u32,
     x: u32,
     y: u32,
@@ -148,7 +150,7 @@ impl Tile {
     }
 
     /// Place in the shader's page table, after the level itself.
-    fn page(self) -> usize {
+    pub fn page(self) -> usize {
         ((self.face * self.tiles + self.y) * self.tiles + self.x) as usize
     }
 }
@@ -237,9 +239,6 @@ struct Atlas {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     pages: wgpu::Buffer,
-    /// Heights of the tile being made, before and after finishing.
-    heights: wgpu::Buffer,
-    packed: wgpu::Buffer,
 }
 
 impl Atlas {
@@ -258,57 +257,45 @@ impl Atlas {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let buffer = |label, words: u32, usage| {
-            gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: u64::from(words) * 4,
-                usage: usage | wgpu::BufferUsages::STORAGE,
-                mapped_at_creation: false,
-            })
-        };
-        let tile_points = TILE_POINTS * TILE_POINTS;
         Self {
             view: texture.create_view(&Default::default()),
             texture,
             // Zeroed: no level is shown yet.
-            pages: buffer(
+            pages: tile_buffer(
+                gpu,
                 "terrain detail pages",
-                1 + 6 * MAX_TILES * MAX_TILES,
+                1 + MOST_PAGES,
                 wgpu::BufferUsages::COPY_DST,
-            ),
-            heights: buffer(
-                "terrain detail heights",
-                tile_points,
-                wgpu::BufferUsages::empty(),
-            ),
-            packed: buffer(
-                "terrain detail packed heights",
-                tile_points / 2,
-                wgpu::BufferUsages::COPY_SRC,
             ),
         }
     }
 }
 
-/// The tile cache of the preview.
-pub struct TerrainDetail {
+fn tile_buffer(
+    gpu: &GpuContext,
+    label: &str,
+    words: u32,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: u64::from(words) * 4,
+        usage: usage | wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    })
+}
+
+/// Makes tiles from the terrain that they refine.
+pub struct TileMaker {
     terrain: TerrainComputePipeline,
     finish: wgpu::ComputePipeline,
     source: Option<Source>,
-    /// Allocated when the user first zooms in.
-    atlas: Option<Atlas>,
-    slots: Slots,
-    view: Option<DetailView>,
-    /// Tiles the current view needs; empty when the coarse terrain suffices.
-    wanted: BTreeSet<Tile>,
-    /// Level in the shader's page table, 0 for none.
-    shown: u32,
-    in_flight: Option<SubmittedWork>,
-    batch: usize,
-    busy: bool,
+    /// Heights of the tile being made, before and after finishing.
+    heights: wgpu::Buffer,
+    packed: wgpu::Buffer,
 }
 
-impl TerrainDetail {
+impl TileMaker {
     pub fn new(gpu: &GpuContext, terrain: TerrainComputePipeline) -> Self {
         let shader = gpu
             .device
@@ -334,23 +321,27 @@ impl TerrainDetail {
                 compilation_options: Default::default(),
                 cache: None,
             });
+        let tile_points = TILE_POINTS * TILE_POINTS;
         Self {
             terrain,
             finish,
             source: None,
-            atlas: None,
-            slots: Slots::default(),
-            view: None,
-            wanted: BTreeSet::new(),
-            shown: 0,
-            in_flight: None,
-            batch: 1,
-            busy: false,
+            heights: tile_buffer(
+                gpu,
+                "terrain detail heights",
+                tile_points,
+                wgpu::BufferUsages::empty(),
+            ),
+            packed: tile_buffer(
+                gpu,
+                "terrain detail packed heights",
+                tile_points / 2,
+                wgpu::BufferUsages::COPY_SRC,
+            ),
         }
     }
 
-    /// Forgets the tiles of the last planet. New ones follow once
-    /// [`Self::set_carving`] says that the terrain has its final shape.
+    /// Tiles follow once [`Self::set_carving`] says that the terrain has its final shape.
     pub fn set_terrain(
         &mut self,
         gpu: &GpuContext,
@@ -359,7 +350,6 @@ impl TerrainDetail {
         coarse_resolution: u32,
         sea_level: f32,
     ) {
-        self.forget_tiles(gpu);
         self.source = Some(Source {
             params,
             plates: self.terrain.create_plates_buffer(gpu, plates),
@@ -385,6 +375,184 @@ impl TerrainDetail {
             Some(raw) => carving_texture(gpu, raw, shaped, source.sea_level),
             None => carving_texture(gpu, shaped, shaped, source.sea_level),
         });
+    }
+
+    /// The tiles that sharpen `view`, all of one level. None if the coarse terrain
+    /// is fine enough.
+    pub fn wanted(&self, view: &DetailView) -> BTreeSet<Tile> {
+        self.source.as_ref().map_or_else(BTreeSet::new, |source| {
+            wanted_tiles(view, source.coarse_resolution)
+        })
+    }
+
+    /// Leaves the heights of `tile` in `packed`, if the terrain is there.
+    fn encode(&self, gpu: &GpuContext, encoder: &mut wgpu::CommandEncoder, tile: Tile) {
+        let Some(source) = &self.source else {
+            return;
+        };
+        let Some(carving) = &source.carving else {
+            return;
+        };
+        let last_point = tile.tiles * TILE_STEPS;
+        let params = TileParams {
+            face: tile.face,
+            offset_x: tile.x * TILE_STEPS,
+            offset_y: tile.y * TILE_STEPS,
+            last_point,
+            seed: source.params.seed,
+            gullies: source.params.gullies,
+            sea_level: source.sea_level,
+            _pad: 0,
+        };
+        self.terrain.encode_tile(
+            gpu,
+            encoder,
+            &source.plates,
+            &TerrainGenParams::for_tile(
+                &source.params,
+                tile.face,
+                TILE_POINTS,
+                source.num_plates,
+                params.offset_x,
+                params.offset_y,
+                last_point + 1,
+            ),
+            &self.heights,
+        );
+        self.encode_finish(gpu, encoder, carving, &params);
+    }
+
+    fn encode_finish(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        carving: &wgpu::TextureView,
+        params: &TileParams,
+    ) {
+        let params = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("terrain detail params"),
+                contents: bytemuck::bytes_of(params),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("terrain detail bind group"),
+            layout: &self.finish.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.heights.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(carving),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.packed.as_entire_binding(),
+                },
+            ],
+        });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("terrain detail pass"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.finish);
+        pass.set_bind_group(0, &bind_group, &[]);
+        pass.dispatch_workgroups(TILE_POINTS / 2 / 8, TILE_POINTS / 16, 1);
+    }
+
+    fn is_ready(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|source| source.carving.is_some())
+    }
+
+    /// The heights of `tiles`, each as rows of 16-bit floats.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read(&self, gpu: &GpuContext, tiles: &[Tile]) -> Result<Vec<Vec<u8>>, String> {
+        let length = self.packed.size();
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrain detail readback"),
+            size: length * tiles.len() as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        for (index, &tile) in tiles.iter().enumerate() {
+            self.encode(gpu, &mut encoder, tile);
+            let place = length * index as u64;
+            encoder.copy_buffer_to_buffer(&self.packed, 0, &readback, place, length);
+        }
+        gpu.queue.submit(Some(encoder.finish()));
+        pollster::block_on(crate::gpu::map_read(gpu, readback.slice(..), None))?;
+        let mapped = readback.slice(..).get_mapped_range();
+        Ok(mapped
+            .chunks_exact(length as usize)
+            .map(<[u8]>::to_vec)
+            .collect())
+    }
+}
+
+/// The tile cache of the preview.
+pub struct TerrainDetail {
+    maker: TileMaker,
+    /// Allocated when the user first zooms in.
+    atlas: Option<Atlas>,
+    slots: Slots,
+    view: Option<DetailView>,
+    /// Tiles the current view needs; empty when the coarse terrain suffices.
+    wanted: BTreeSet<Tile>,
+    /// Level in the shader's page table, 0 for none.
+    shown: u32,
+    in_flight: Option<SubmittedWork>,
+    batch: usize,
+    busy: bool,
+}
+
+impl TerrainDetail {
+    pub fn new(gpu: &GpuContext, terrain: TerrainComputePipeline) -> Self {
+        Self {
+            maker: TileMaker::new(gpu, terrain),
+            atlas: None,
+            slots: Slots::default(),
+            view: None,
+            wanted: BTreeSet::new(),
+            shown: 0,
+            in_flight: None,
+            batch: 1,
+            busy: false,
+        }
+    }
+
+    /// Forgets the tiles of the last planet. New ones follow once
+    /// [`Self::set_carving`] says that the terrain has its final shape.
+    pub fn set_terrain(
+        &mut self,
+        gpu: &GpuContext,
+        plates: &[PlateGpu],
+        params: TerrainGenerationParams,
+        coarse_resolution: u32,
+        sea_level: f32,
+    ) {
+        self.forget_tiles(gpu);
+        self.maker
+            .set_terrain(gpu, plates, params, coarse_resolution, sea_level);
+    }
+
+    /// As [`TileMaker::set_carving`].
+    pub fn set_carving(
+        &mut self,
+        gpu: &GpuContext,
+        raw: Option<&TectonicTerrain>,
+        shaped: &TectonicTerrain,
+    ) {
+        self.maker.set_carving(gpu, raw, shaped);
     }
 
     /// Frees the atlas; the next [`Self::update`] fills a new one.
@@ -432,15 +600,12 @@ impl TerrainDetail {
     /// then the last level stays.
     pub fn update(&mut self, gpu: &GpuContext, view: DetailView) -> bool {
         self.poll();
-        let Some(source) = &self.source else {
-            return false;
-        };
-        if source.carving.is_none() || self.in_flight.is_some() {
+        if !self.maker.is_ready() || self.in_flight.is_some() {
             return false;
         }
         if self.view != Some(view) {
             self.view = Some(view);
-            self.wanted = wanted_tiles(&view, source.coarse_resolution);
+            self.wanted = self.maker.wanted(&view);
         } else if !self.busy {
             return false;
         }
@@ -484,10 +649,7 @@ impl TerrainDetail {
     }
 
     fn submit(&mut self, gpu: &GpuContext, tiles: &[Tile], slots: &[usize]) {
-        let (Some(source), Some(atlas)) = (&self.source, &self.atlas) else {
-            return;
-        };
-        let Some(carving) = &source.carving else {
+        let Some(atlas) = &self.atlas else {
             return;
         };
         let mut encoder = gpu
@@ -495,38 +657,12 @@ impl TerrainDetail {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("terrain detail encoder"),
             });
-        for (tile, &slot) in tiles.iter().zip(slots) {
-            let last_point = tile.tiles * TILE_STEPS;
-            let params = TileParams {
-                face: tile.face,
-                offset_x: tile.x * TILE_STEPS,
-                offset_y: tile.y * TILE_STEPS,
-                last_point,
-                seed: source.params.seed,
-                gullies: source.params.gullies,
-                sea_level: source.sea_level,
-                _pad: 0,
-            };
-            self.terrain.encode_tile(
-                gpu,
-                &mut encoder,
-                &source.plates,
-                &TerrainGenParams::for_tile(
-                    &source.params,
-                    tile.face,
-                    TILE_POINTS,
-                    source.num_plates,
-                    params.offset_x,
-                    params.offset_y,
-                    last_point + 1,
-                ),
-                &atlas.heights,
-            );
-            encode_finish(gpu, &mut encoder, &self.finish, atlas, carving, &params);
+        for (&tile, &slot) in tiles.iter().zip(slots) {
+            self.maker.encode(gpu, &mut encoder, tile);
             let slot = slot as u32;
             encoder.copy_buffer_to_texture(
                 wgpu::TexelCopyBufferInfo {
-                    buffer: &atlas.packed,
+                    buffer: &self.maker.packed,
                     layout: wgpu::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(TILE_POINTS * 2),
@@ -570,52 +706,6 @@ fn wanted_tiles(view: &DetailView, coarse_resolution: u32) -> BTreeSet<Tile> {
             return BTreeSet::new();
         }
     }
-}
-
-fn encode_finish(
-    gpu: &GpuContext,
-    encoder: &mut wgpu::CommandEncoder,
-    pipeline: &wgpu::ComputePipeline,
-    atlas: &Atlas,
-    carving: &wgpu::TextureView,
-    params: &TileParams,
-) {
-    let params = gpu
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("terrain detail params"),
-            contents: bytemuck::bytes_of(params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-    let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("terrain detail bind group"),
-        layout: &pipeline.get_bind_group_layout(0),
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: atlas.heights.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(carving),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: params.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: atlas.packed.as_entire_binding(),
-            },
-        ],
-    });
-    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-        label: Some("terrain detail pass"),
-        timestamp_writes: None,
-    });
-    pass.set_pipeline(pipeline);
-    pass.set_bind_group(0, &bind_group, &[]);
-    pass.dispatch_workgroups(TILE_POINTS / 2 / 8, TILE_POINTS / 16, 1);
 }
 
 /// Least height of land in the carving texture. River valleys end a hair above

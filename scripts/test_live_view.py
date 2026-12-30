@@ -8,6 +8,7 @@ so run it by hand after changing `blender_addon/live_view.py`.
 
 import os
 import sys
+import tempfile
 import types
 import unittest
 
@@ -125,6 +126,56 @@ class LiveView(unittest.TestCase):
             picture = np.array(frame.read_color(0, 0, *SIZE, 4, 0, "FLOAT").to_list())
         # The top row comes first, as in the app.
         np.testing.assert_allclose(picture[0, 0], (0.25 + 0.25 / 64, 0.5 + 0.25 / 32, 0.25, 0.5), atol=1e-5)
+
+
+class Detail(unittest.TestCase):
+    """Tiles of 4 points, each filled with its own height."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.detail = live_view.Detail()
+
+    def tile(self, number):
+        path = os.path.join(self.folder.name, str(number))
+        np.full(16, number, np.float16).tofile(path)
+        return path
+
+    def show(self, numbers, ground="ground"):
+        pages = [(number, self.tile(number)) for number in numbers]
+        self.detail.offer({"ground": ground, "tiles": 32, "points": 4, "pages": pages})
+        return self.detail.prepare(ground)
+
+    def heights(self, numbers):
+        """Of the tiles, found as the shader does."""
+        atlas = np.array(self.detail.atlas.read().to_list()).reshape(4 * live_view.ATLAS[1], -1)
+        pages = np.array(self.detail.page_table)
+        found = []
+        for number in numbers:
+            row, column = divmod(pages[1 + number] - 1, live_view.ATLAS[0])
+            tile = atlas[4 * row:4 * row + 4, 4 * column:4 * column + 4]
+            self.assertEqual(tile.min(), tile.max())
+            found.append(tile.max())
+        return found
+
+    def test_tiles_are_where_the_shader_looks(self):
+        numbers = range(1, 41)
+        self.assertTrue(self.show(numbers))
+        self.assertEqual(self.heights(numbers), list(numbers))
+
+    def test_a_full_atlas_drops_what_was_not_shown_last(self):
+        self.show(range(1, 501))
+        numbers = range(490, 701)
+        self.show(numbers)
+        self.assertEqual(self.heights(numbers), list(numbers))
+
+    def test_tiles_of_another_ground_wait_for_it(self):
+        self.show([1])
+        self.detail.offer({"ground": "next", "tiles": 0, "points": 4, "pages": []})
+        self.assertFalse(self.detail.prepare("ground"))
+        self.assertIn(live_view.DETAIL, self.detail.resources("ground"))
+        self.assertTrue(self.detail.prepare("next"))
+        self.assertEqual(self.detail.resources("next"), {})
 
 
 class Status(unittest.TestCase):

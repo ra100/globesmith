@@ -12,8 +12,9 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 use serde::Serialize;
 
 /// Length given to arrays whose size the shader leaves open: Blender's Python
-/// cannot declare those. Their data has to fill it.
-pub const OPEN_ARRAY_LENGTH: usize = 1024;
+/// cannot declare those. Their data has to fill it. The longest is the page table
+/// of the fine terrain.
+pub const OPEN_ARRAY_LENGTH: usize = crate::terrain_detail::MOST_PAGES as usize;
 
 /// A fragment shader for Blender.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -286,7 +287,11 @@ mod tests {
         let place = |text: &str| program.typedefs.find(text).expect(text);
         assert!(place("struct Inner") < place("struct Settings"));
         assert!(place("struct Inner") < place("struct StorageBinding9"));
-        assert!(program.typedefs.contains("slots[1024]"));
+        assert!(
+            program
+                .typedefs
+                .contains(&format!("slots[{OPEN_ARRAY_LENGTH}]"))
+        );
         assert!(!program.typedefs.contains("Unshared"));
         assert!(program.source.contains("struct Unshared"));
     }

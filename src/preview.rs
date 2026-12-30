@@ -796,7 +796,7 @@ fn shader_source(samples: u32, synthesis_source: &str) -> String {
     // inside non-uniform branches is well defined. Browsers (Tint) reject
     // it unless this rule is relaxed; naga already accepts it.
     format!(
-        "diagnostic(off, derivative_uniformity);\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        "diagnostic(off, derivative_uniformity);\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         include_str!("shaders/noise.wgsl"),
         include_str!("shaders/climate.wgsl"),
         include_str!("shaders/surface_material.wgsl"),
@@ -813,8 +813,11 @@ fn shader_source(samples: u32, synthesis_source: &str) -> String {
         include_str!("shaders/cloud_wind_fallback.wgsl"),
         synthesis_source,
         preview_shader,
+        COLUMN_LEVELS,
     )
 }
+
+const COLUMN_LEVELS: &str = include_str!("shaders/cloud_column_levels.wgsl");
 
 pub struct PreviewRenderer {
     shader_source: Arc<str>,
@@ -2006,8 +2009,14 @@ pub mod elsewhere {
         specialized(&default_source(), 0, Parts::ALL, false)
     }
 
+    /// The shader with `fs_side_by_side`, which halves the cloud columns.
+    pub const COLUMN_LEVELS_SOURCE: &str = include_str!("shaders/cloud_column_mips.wgsl");
+
     fn default_source() -> String {
-        shader_source(8, include_str!("shaders/cloud_synthesis.wgsl"))
+        shader_source(8, include_str!("shaders/cloud_synthesis.wgsl")).replace(
+            COLUMN_LEVELS,
+            include_str!("shaders/cloud_column_levels_apart.wgsl"),
+        )
     }
 
     /// Uniforms for one square view.
@@ -2021,7 +2030,8 @@ pub mod elsewhere {
 
     impl ViewUniforms {
         pub fn new(uniforms: &PreviewUniforms, size: u32) -> Self {
-            let margin = CloudColumns::margin(uniforms, size);
+            // For levels of whole pixels, if `size` is a multiple of 16.
+            let margin = CloudColumns::margin(uniforms, size).next_multiple_of(8);
             Self {
                 planet: PreviewUniforms {
                     cloud_column_margin: margin as f32,
