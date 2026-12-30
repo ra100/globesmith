@@ -673,9 +673,11 @@ fn main() {
             )
         })
         .collect();
+    // Up to the app's 2K turntable chip: weather solves at its own
+    // resolution, so this only sizes the picture.
     assert!(
-        (64..=1536).contains(&size) && size.is_multiple_of(64),
-        "size must be 64..1536 and divisible by 64"
+        (64..=2048).contains(&size) && size.is_multiple_of(64),
+        "size must be 64..2048 and divisible by 64"
     );
     std::fs::create_dir_all(&out).expect("create output directory");
 
