@@ -1,5 +1,5 @@
-// As cloud_column_levels.wgsl, for Blender's Python, which cannot write the mip levels
-// of a texture: levels 1 to 4 lie side by side in one more texture, half as high as
+// The coarser levels of the view's cloud columns for Blender, whose Python cannot write
+// the mip levels of a texture: levels 1 to 4 lie side by side in one more texture, half as high as
 // wide, as `fs_side_by_side` in cloud_column_mips.wgsl draws them.
 
 @group(0) @binding(16) var coarser_depth_tex: texture_2d<f32>;
@@ -16,6 +16,7 @@ fn cloud_column_coarser(columns: texture_2d<f32>, uv: vec2<f32>, level: f32) -> 
     return textureSampleLevel(columns, height_sampler, (start + pixel) / size, 0.0);
 }
 
+// Stands in for `textureSampleLevel` in preview_cubemap.wgsl.
 fn cloud_column_level(
     finest: texture_2d<f32>, coarser: texture_2d<f32>, uv: vec2<f32>, level: f32,
 ) -> vec4<f32> {
@@ -29,12 +30,4 @@ fn cloud_column_level(
     }
     if (kept <= below) { return fine; }
     return mix(fine, cloud_column_coarser(coarser, uv, below + 1.0), kept - below);
-}
-
-fn cloud_column_depth(uv: vec2<f32>, level: f32) -> vec3<f32> {
-    return cloud_column_level(cloud_column_depth_tex, coarser_depth_tex, uv, level).rgb;
-}
-
-fn cloud_column_heights(uv: vec2<f32>, level: f32) -> vec4<f32> {
-    return cloud_column_level(cloud_column_heights_tex, coarser_heights_tex, uv, level);
 }

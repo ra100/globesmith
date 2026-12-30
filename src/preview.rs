@@ -796,7 +796,7 @@ fn shader_source(samples: u32, synthesis_source: &str) -> String {
     // inside non-uniform branches is well defined. Browsers (Tint) reject
     // it unless this rule is relaxed; naga already accepts it.
     format!(
-        "diagnostic(off, derivative_uniformity);\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        "diagnostic(off, derivative_uniformity);\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         include_str!("shaders/noise.wgsl"),
         include_str!("shaders/climate.wgsl"),
         include_str!("shaders/surface_material.wgsl"),
@@ -813,11 +813,8 @@ fn shader_source(samples: u32, synthesis_source: &str) -> String {
         include_str!("shaders/cloud_wind_fallback.wgsl"),
         synthesis_source,
         preview_shader,
-        COLUMN_LEVELS,
     )
 }
-
-const COLUMN_LEVELS: &str = include_str!("shaders/cloud_column_levels.wgsl");
 
 pub struct PreviewRenderer {
     shader_source: Arc<str>,
@@ -2013,10 +2010,17 @@ pub mod elsewhere {
     pub const COLUMN_LEVELS_SOURCE: &str = include_str!("shaders/cloud_column_mips.wgsl");
 
     fn default_source() -> String {
-        shader_source(8, include_str!("shaders/cloud_synthesis.wgsl")).replace(
-            COLUMN_LEVELS,
-            include_str!("shaders/cloud_column_levels_apart.wgsl"),
-        )
+        let mut source = shader_source(8, include_str!("shaders/cloud_synthesis.wgsl"));
+        for name in ["depth", "heights"] {
+            source = source.replace(
+                &format!("textureSampleLevel(cloud_column_{name}_tex, height_sampler, uv, level)"),
+                &format!(
+                    "cloud_column_level(cloud_column_{name}_tex, coarser_{name}_tex, uv, level)"
+                ),
+            );
+        }
+        source.push_str(include_str!("shaders/cloud_column_levels_apart.wgsl"));
+        source
     }
 
     /// Uniforms for one square view.
