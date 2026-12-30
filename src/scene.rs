@@ -95,6 +95,20 @@ pub fn terrain_sea_level(derived: &DerivedProperties, water_loss: f32) -> f32 {
     sea_level_base(derived) + 1.7 * (derived.ocean_fraction * (1.0 - water_loss))
 }
 
+/// Sea level while a world's ice is still letting go of its water: the seas
+/// rise with the released inventory, not all at once when the pressure
+/// crosses the triple point. `release` is 0 while the ice holds and 1 once
+/// the inventory has settled; the turntable eases it over the late turn.
+pub fn sea_level_releasing(
+    derived: &DerivedProperties,
+    water_loss: f32,
+    release: f32,
+) -> f32 {
+    let dry = DRY_SEA_LEVEL;
+    let full = terrain_sea_level(derived, water_loss);
+    dry + (full - dry) * release.clamp(0.0, 1.0)
+}
+
 pub fn plate_params(file: &PlanetFile, derived: &DerivedProperties) -> PlateGenParams {
     PlateGenParams {
         seed: file.seed,

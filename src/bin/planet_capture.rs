@@ -280,9 +280,14 @@ fn capture(
             // solved from the eased planet too, so the air of each frame
             // carries its own weather instead of `file`'s.
             let planet = turntable.frame_file();
+            let derived = scene::derived(&planet);
             let weather = Weather::new(gpu, &planet, terrain).expect("solve the frame's weather");
             let mut uniforms =
-                scene::preview_uniforms(&planet, &scene::derived(&planet), Some(weather.snapshot));
+                scene::preview_uniforms(&planet, &derived, Some(weather.snapshot));
+            // The seas rise with the water the ice lets go, not all at once
+            // when the pressure crosses the triple point.
+            uniforms.ocean_level =
+                scene::sea_level_releasing(&derived, planet.water_loss, turntable.water_release());
             uniforms.zoom = 1.0;
             uniforms.pan_x = 0.0;
             uniforms.pan_y = 0.0;

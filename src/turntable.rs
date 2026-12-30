@@ -40,6 +40,23 @@ pub struct Turntable {
 }
 
 impl Turntable {
+    /// How much of the target's sea has arrived by this frame: 0 while the
+    /// starting planet's ice still holds it, 1 once the inventory has eased
+    /// into place. The seas rise with the released water, not all at once
+    /// when the pressure crosses the triple point.
+    pub fn water_release(&self) -> f32 {
+        match &self.end {
+            None => 1.0,
+            Some(_) => {
+                let last = (self.frames - 1).max(1) as f32;
+                let t = (self.written as f32 / last).clamp(0.0, 1.0);
+                window(t * t * (3.0 - 2.0 * t), 0.45, 0.9)
+            }
+        }
+    }
+}
+
+impl Turntable {
     /// Creates a new folder below `root` for the frames. `end`, when given,
     /// is the planet the parameters ease toward over the turn.
     pub fn start(
@@ -357,5 +374,37 @@ mod tests {
         plain.end = None;
         assert_eq!(plain.frame_file(), start);
         assert!((plain.angle() - std::f32::consts::TAU * 5.0 / 11.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_seas_rise_with_the_released_water() {
+        // The water lets go of its ice late in the turn, so the sea level
+        // stays at the dry floor until then and only grows afterwards: no
+        // ocean appears the moment the pressure crosses the triple point.
+        let mut start = PlanetFile::default();
+        start.planet_name = "Mars".to_owned();
+        let mut end = start.clone();
+        end.water_loss = 0.2;
+        let mut turntable = Turntable {
+            planet: start,
+            size: 64,
+            frames: 101,
+            written: 0,
+            folder: PathBuf::new(),
+            started: web_time::Instant::now(),
+            frame: None,
+            end: Some(end),
+        };
+        assert!((turntable.water_release() - 0.0).abs() < 1e-6);
+        turntable.written = 40; // t = 0.4: still before the water window
+        assert!((turntable.water_release() - 0.0).abs() < 1e-6);
+        turntable.written = 70; // t = 0.7: mid-release
+        let mid = turntable.water_release();
+        assert!(mid > 0.3 && mid < 1.0, "mid-release is {mid}");
+        turntable.written = 100; // the last frame: the full inventory
+        assert!((turntable.water_release() - 1.0).abs() < 1e-6);
+        // Without a target there is nothing to release.
+        turntable.end = None;
+        assert!((turntable.water_release() - 1.0).abs() < 1e-6);
     }
 }

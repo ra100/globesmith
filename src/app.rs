@@ -1331,7 +1331,12 @@ impl PlanetGenApp {
         // maps stay those of the starting planet.
         let planet = turntable.frame_file();
         let angle = turntable.angle();
+        // The seas rise with the water the ice lets go, not all at once when
+        // the pressure crosses the triple point.
+        let release = turntable.water_release();
         let mut uniforms = self.uniforms_for_planet(&planet);
+        let derived = scene::derived(&planet);
+        uniforms.ocean_level = scene::sea_level_releasing(&derived, planet.water_loss, release);
         turntable::spin_view(&mut uniforms, angle);
         let inputs = self
             .preview_inputs_with(uniforms)
