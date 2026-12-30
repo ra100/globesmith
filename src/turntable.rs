@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::air_layers::AirLayer;
 use crate::planet_file::PlanetFile;
 use crate::preview::PreviewUniforms;
 use crate::storage;
@@ -28,14 +29,20 @@ pub struct Turntable {
     /// The frame on its way back from the GPU, encoded as PNG.
     pub frame: Option<Pending<Result<Vec<u8>, String>>>,
     uniforms: PreviewUniforms,
+    /// Air to ease toward over the turn (terraforming); `None` keeps every
+    /// frame's air as it is.
+    end: Option<PreviewUniforms>,
 }
 
 impl Turntable {
-    /// Creates a new folder below `root` for the frames.
+    /// Creates a new folder below `root` for the frames. `end`, when given,
+    /// is the air to ease toward: the atmosphere's scalar uniforms travel
+    /// from `uniforms` to `end` over the turn.
     pub fn start(
         root: &Path,
         planet: PlanetFile,
         uniforms: PreviewUniforms,
+        end: Option<PreviewUniforms>,
         frames: u32,
         size: u32,
     ) -> std::io::Result<Self> {
@@ -51,6 +58,7 @@ impl Turntable {
             started: web_time::Instant::now(),
             frame: None,
             uniforms,
+            end,
         })
     }
 
@@ -59,6 +67,12 @@ impl Turntable {
         let angle = std::f32::consts::TAU * self.written as f32 / self.frames as f32;
         let mut uniforms = self.uniforms;
         uniforms.rotation = spun(&uniforms.rotation, uniforms.axial_tilt_rad, angle);
+        if let Some(end) = &self.end {
+            // The first frame wears the start's air, the last the target's.
+            let last = (self.frames - 1).max(1) as f32;
+            let t = (self.written as f32 / last).clamp(0.0, 1.0);
+            uniforms = morphed(&uniforms, end, t * t * (3.0 - 2.0 * t));
+        }
         uniforms
     }
 
@@ -125,6 +139,46 @@ fn spun(rotation: &[[f32; 4]; 4], tilt: f32, angle: f32) -> [[f32; 4]; 4] {
     result
 }
 
+/// `a` eased toward `b` by `t`: the air's scalars that make a planet look
+/// more or less like its target. Everything else — terrain, seed, star,
+/// light, camera, weather fields — stays as it is.
+fn morphed(a: &PreviewUniforms, b: &PreviewUniforms, t: f32) -> PreviewUniforms {
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    let mut out = a.clone();
+    out.atm_pressure = lerp(a.atm_pressure, b.atm_pressure);
+    out.ocean_level = lerp(a.ocean_level, b.ocean_level);
+    out.ocean_fraction = lerp(a.ocean_fraction, b.ocean_fraction);
+    out.base_temp_c = lerp(a.base_temp_c, b.base_temp_c);
+    out.atmosphere_density = lerp(a.atmosphere_density, b.atmosphere_density);
+    out.atmosphere_height = lerp(a.atmosphere_height, b.atmosphere_height);
+    out.haze = lerp(a.haze, b.haze);
+    out.haze_tint = lerp(a.haze_tint, b.haze_tint);
+    out.ozone = lerp(a.ozone, b.ozone);
+    out.rayleigh = lerp(a.rayleigh, b.rayleigh);
+    out.methane = lerp(a.methane, b.methane);
+    out.cloud_coverage = lerp(a.cloud_coverage, b.cloud_coverage);
+    out.cloud_opacity = lerp(a.cloud_opacity, b.cloud_opacity);
+    out.air_refraction = lerp(a.air_refraction, b.air_refraction);
+    out.high_layers = std::array::from_fn(|i| lerp_layer(&a.high_layers[i], &b.high_layers[i], t));
+    out
+}
+
+fn lerp_layer(a: &AirLayer, b: &AirLayer, t: f32) -> AirLayer {
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    AirLayer {
+        radius: lerp(a.radius, b.radius),
+        spread: lerp(a.spread, b.spread),
+        depth: lerp(a.depth, b.depth),
+        asymmetry: lerp(a.asymmetry, b.asymmetry),
+        color: std::array::from_fn(|i| lerp(a.color[i], b.color[i])),
+        glow: lerp(a.glow, b.glow),
+        from_latitude: lerp(a.from_latitude, b.from_latitude),
+        hemisphere: lerp(a.hemisphere, b.hemisphere),
+        waves: lerp(a.waves, b.waves),
+        padding: lerp(a.padding, b.padding),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,5 +237,23 @@ mod tests {
         };
         assert_eq!(folder(&[]), taken[0]);
         assert_eq!(folder(&taken), root.join("My_World-turntable-3"));
+    }
+
+    #[test]
+    fn morph_eases_the_air_between_the_two_planets() {
+        let file = PlanetFile::default();
+        let derived = crate::scene::derived(&file);
+        let start = crate::scene::preview_uniforms(&file, &derived, None);
+        let mut end = start;
+        end.atm_pressure = start.atm_pressure + 2.0;
+        end.ocean_level = start.ocean_level - 0.25;
+        assert_eq!(morphed(&start, &end, 0.0).atm_pressure, start.atm_pressure);
+        assert_eq!(morphed(&start, &end, 1.0).atm_pressure, end.atm_pressure);
+        let mid = morphed(&start, &end, 0.5);
+        assert!((mid.atm_pressure - start.atm_pressure - 1.0).abs() < 1e-6);
+        assert!((mid.ocean_level - start.ocean_level + 0.125).abs() < 1e-6);
+        // The rotation and the star belong to neither morph.
+        assert_eq!(mid.rotation, start.rotation);
+        assert_eq!(mid.star_red, start.star_red);
     }
 }

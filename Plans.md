@@ -634,3 +634,11 @@ R (2026-12-28): the planet inside Blender without maps sent there and back, for 
 | 30.2 | Close views in the viewport as sharp as in the app: fine terrain tiles, coarser cloud levels, view transform | Compared with the app in low orbit | 30.1 | cc:TODO |
 | 30.3 | Final render and light on the scene without files, step 2 of the plan | Waits for R | 30.2 | cc:TODO |
 | 30.4 | The app's Rust code inside the add-on, step 3 of the plan | Waits for R | 30.3 | cc:TODO |
+
+## Phase 31: Terraforming Turntable
+
+R (2026-12-30): a 15 s "Mars terraforming" animation — one rotation while the air gains moisture, pressure and composition. [Plan](docs/plans/2026-12-30-001-feat-terraform-turntable-plan.md).
+
+| Task | 内容 | DoD | Depends | Status |
+|------|------|-----|---------|--------|
+| 31.1 | The turntable eases the atmosphere's scalar uniforms toward a chosen planet file during the turn (`turntable.rs` morph, target picker in the turntable section, a 360-frame chip for 15 s at 24 fps) | `morph_eases_the_air_between_the_two_planets`; a MARS → EARTH target renders as a PNG sequence and encodes to a 15 s video | - | cc:完了 |

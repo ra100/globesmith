@@ -220,6 +220,9 @@ pub struct PlanetGenApp {
     turntable_size: u32,
     /// How the last turntable ended: success and what to tell the user.
     turntable_result: Option<(bool, String)>,
+    /// The planet the turntable's air eases toward (terraforming), if any.
+    turntable_target: Option<PlanetFile>,
+    turntable_target_pick: Option<Pending<Option<PickedFile>>>,
     /// Repaints the app when browser-side GPU work finishes.
     egui_ctx: egui::Context,
     /// Browser only: GPU errors reported asynchronously, shown in the banner.
@@ -459,6 +462,8 @@ impl PlanetGenApp {
             turntable_frames: 120,
             turntable_size: 1024,
             turntable_result: None,
+            turntable_target: None,
+            turntable_target_pick: None,
             egui_ctx: cc.egui_ctx.clone(),
             uncaptured_error,
             deferred_input: Vec::new(),
@@ -1239,10 +1244,17 @@ impl PlanetGenApp {
             return;
         }
         self.sync_cloud_synthesis();
+        // The morph target only shapes the air; the terrain, star and weather
+        // stay those of the current planet.
+        let end = self.turntable_target.as_ref().map(|target| {
+            let derived = scene::derived(target);
+            scene::preview_uniforms(target, &derived, None)
+        });
         match Turntable::start(
             &self.export_root(),
             self.collect_settings(),
             self.build_uniforms(),
+            end,
             self.turntable_frames,
             self.turntable_size,
         ) {
@@ -2478,6 +2490,64 @@ impl PlanetGenApp {
             return; // picker cancelled
         };
         self.open_planet(std::path::PathBuf::from(name), &bytes);
+    }
+
+    /// Picks the planet file the turntable's air eases toward.
+    #[cfg(target_arch = "wasm32")]
+    fn load_turntable_target(&mut self, ctx: &egui::Context) {
+        if self.turntable_target_pick.is_some() {
+            return;
+        }
+        self.turntable_target_pick = Some(Pending::spawn(ctx, async {
+            let file = rfd::AsyncFileDialog::new()
+                .add_filter("Planet JSON", &["json"])
+                .pick_file()
+                .await?;
+            Some((file.file_name(), file.read().await))
+        }));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_turntable_target(&mut self, ctx: &egui::Context) {
+        let mut dialog = rfd::FileDialog::new().add_filter("Planet JSON", &["json"]);
+        if let Some(dir) = self.last_file_path.as_ref().and_then(|p| p.parent()) {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(path) = dialog.pick_file() {
+            let file = std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|json| planet_file::checked_load(&json));
+            self.set_turntable_target(file);
+        } // dialog cancelled — silent no-op
+        ctx.request_repaint();
+    }
+
+    /// Parses a planet file picked in the browser as the morph target.
+    fn poll_turntable_target_pick(&mut self) {
+        let Some(picked) = self.turntable_target_pick.as_ref().and_then(Pending::take) else {
+            return;
+        };
+        self.turntable_target_pick = None;
+        let Some((_name, bytes)) = picked else {
+            return; // picker cancelled
+        };
+        let file = std::str::from_utf8(&bytes)
+            .map_err(|_| "not a text file".to_owned())
+            .and_then(planet_file::checked_load);
+        self.set_turntable_target(file);
+    }
+
+    fn set_turntable_target(&mut self, file: Result<PlanetFile, String>) {
+        match file {
+            Ok(file) => {
+                self.turntable_result =
+                    Some((true, format!("Morph target: {}", file.planet_name)));
+                self.turntable_target = Some(file);
+            }
+            Err(error) => {
+                self.turntable_result = Some((false, format!("Target not loaded: {error}")));
+            }
+        }
     }
 
     /// Applies the planet file `bytes` read from `path`, all-or-nothing, and
@@ -3950,8 +4020,29 @@ if self.advanced_controls {                        widgets::instrument_row(
             return;
         }
 
+        ui.label(RichText::new("MORPH AIR TOWARD").small().color(theme::TEXT_FAINT));
+        ui.horizontal(|ui| {
+            match &self.turntable_target {
+                None => {
+                    if ui.button("choose planet file…").clicked() {
+                        self.load_turntable_target(ui.ctx());
+                    }
+                }
+                Some(file) => {
+                    ui.label(&file.planet_name);
+                    if ui.button("clear").clicked() {
+                        self.turntable_target = None;
+                    }
+                }
+            }
+        });
+        widgets::dim(
+            ui,
+            "With a target, the air (pressure, moisture, haze, ozone, clouds) \
+             eases from this planet toward it during the turn.",
+        );
         ui.label(RichText::new("FRAMES").small().color(theme::TEXT_FAINT));
-        let frames = [(60, "60"), (120, "120"), (240, "240"), (480, "480")];
+        let frames = [(60, "60"), (120, "120"), (240, "240"), (360, "360"), (480, "480")];
         if let Some(frames) = widgets::chip_bar(ui, &frames, self.turntable_frames) {
             self.turntable_frames = frames;
         }
@@ -4178,6 +4269,7 @@ impl eframe::App for PlanetGenApp {
         self.poll_terrain_job();
         self.poll_rivers_job();
         self.poll_planet_file_pick();
+        self.poll_turntable_target_pick();
         self.poll_image_job();
         self.open_dropped_file(ctx);
         if let Some(error) = self
