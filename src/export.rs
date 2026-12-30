@@ -892,6 +892,9 @@ pub struct AlbedoMapParams {
     /// Delivered water: the climate moisture override above the physics,
     /// 0 at or below the model's own budget, 1 beyond it.
     pub lush: f32,
+    /// Keeps the struct a multiple of 16 bytes, as the WGSL struct is: a
+    /// uniform buffer must be, and WebGL insists on it.
+    pub lush_pad: [f32; 3],
 }
 
 #[repr(C)]
@@ -2052,7 +2055,8 @@ fn cloud_export_uniforms(snapshot: WeatherSnapshot, cloud_thin_lift: f32) -> Pre
         camera_scale: 0.0,
         high_layers: Default::default(),
         lush: ((snapshot.moisture - 1.0) * 0.5).clamp(0.0, 1.0),
-        lush_pad: [0.0; 3],    }
+        lush_pad: [0.0; 3],
+    }
 }
 
 fn create_cloud_export_height_texture(
@@ -4628,6 +4632,7 @@ async fn export_planet(
                 rotation_rate: earth_relative_rotation_rate(derived.rotation_rate_rad_s),
                 storm_size: config.weather.storm_size,
                 lush: ((config.weather.moisture - 1.0) * 0.5).clamp(0.0, 1.0),
+                lush_pad: [0.0; 3],
             },
             16,
             &mut progress,
@@ -7757,6 +7762,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 rotation_rate: 1.0,
                 storm_size: 1.0,
                 lush: 0.0,
+                lush_pad: [0.0; 3],
             },
         );
         // Rocky material is a function of position: tiles match the whole face.
@@ -7795,6 +7801,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 rotation_rate: 1.0,
                 storm_size: 1.0,
                 lush: 0.0,
+                lush_pad: [0.0; 3],
             },
         );
         // Rocky frost and matte regolith follow position as well.

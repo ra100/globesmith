@@ -1264,6 +1264,8 @@ fn preview_uniforms(params: &PlanetParams, derived: &DerivedProperties) -> Previ
         camera_back: [0.; 3],
         camera_scale: 0.,
         high_layers: Default::default(),
+        lush: 0.0,
+        lush_pad: [0.0; 3],
     }
 }
 

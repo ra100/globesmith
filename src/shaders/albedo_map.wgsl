@@ -40,7 +40,10 @@ struct AlbedoParams {
     surface_pressure_bar: f32,
     rotation_rate: f32, // relative to Earth
     storm_size: f32,
-    lush: f32, // delivered water: the moisture override above the model's budget
+    lush: f32,          // delivered water: the moisture override above the model's budget
+    lush_pad_a: f32,    // keeps the struct a multiple of 16 bytes, as the Rust one is
+    lush_pad_b: f32,
+    lush_pad_c: f32,
 }
 
 @group(0) @binding(0) var<storage, read> heightmap: array<f32>;
