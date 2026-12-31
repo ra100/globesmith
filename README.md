@@ -291,6 +291,10 @@ Download `planet-gen-blender-*.zip` from the [Releases page](https://github.com/
 </p>
 
 <p align="center">
+  <img src="docs/images/blender-closeups.jpg" width="960" alt="A satellite low over EARTH and MARS in Blender's viewport, before and after the app adds its fine terrain: smooth ground becomes ridges and craters">
+</p>
+
+<p align="center">
   <img src="docs/images/blender-light.png" width="960" alt="A chrome ball and a white ball in orbit, in Cycles: over the day side, at the edge of night, and with the planet cut out of the picture but still reflected">
 </p>
 
