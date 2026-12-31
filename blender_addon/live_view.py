@@ -63,13 +63,14 @@ void main() {
     float nearest = dot(toward, middle - start) / across;
     vec3 off = start + toward * nearest - middle;
     // The engine spreads the edge of its own planet over a pixel more than the ground
-    // covers, so the ground is drawn a pixel larger.
+    // covers, so the ground is drawn a little larger. With less, its own soft edge lets
+    // that of the engine through.
     float height = length(off);
     vec2 outward = vec2(dFdx(height), dFdy(height));
     float pixel = length(outward);
     vec2 at = place;
-    if (pixel > 0.0 && abs(height - 1.0 - 0.75 * pixel) < 1.25 * pixel) {
-        vec2 inward = -outward / pixel;
+    if (pixel > 0.0 && abs(height - 1.0 - 2.0 * pixel) < 2.5 * pixel) {
+        vec2 inward = -2.0 * outward / pixel;
         at += inward.x * dFdx(place) + inward.y * dFdy(place);
     }
     vec4 color = texture(body, at) * share;
@@ -82,7 +83,10 @@ void main() {
         color.rgb *= min(24.0 / max(brightest, 1.0e-6), 1.0);
         color.a = brightest / (1.0 + brightest);
     } else {
-        float inside = max(shell * shell - dot(off, off), 0.0) / across;
+        // Around the edge as deep as a little further in, or the engine's own planet
+        // lies in front of the pixels just outside of it.
+        float within = max(height - 5.0 * pixel, 0.0);
+        float inside = max(shell * shell - within * within, 0.0) / across;
         float z = -(nearest - sqrt(inside)) * radius;
         float w = is_parallel ? 1.0 : -z;
         if (is_parallel || z < 0.0) {
