@@ -309,7 +309,7 @@ fn capture(
             )
             .expect("encode the frame");
             turntable.write_frame(&png).expect("write the frame");
-            if turntable.written % 60 == 0 {
+            if turntable.written.is_multiple_of(60) {
                 println!("{name}: frame {} of {sequence}", turntable.written);
             }
         }
