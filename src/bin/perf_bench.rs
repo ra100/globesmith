@@ -6,20 +6,20 @@
 //!
 //! Also prints a Quick vs Classified comparison at 768px.
 
-use planet_gen::export::{
+use globesmith::export::{
     ExportConfig, ExportLayers, ExportTimings, MAX_8K_OWNED_LIVE_BYTES,
     estimated_export_preflight_bytes, estimated_peak_streaming_bytes,
     run_export_with_timings_and_checkpoints,
 };
-use planet_gen::gpu::GpuContext;
-use planet_gen::perf_evidence::{
+use globesmith::gpu::GpuContext;
+use globesmith::perf_evidence::{
     AcceptanceProfile, CanonicalReport, GateStatus, PRESET, StageJournal, publish, sha256,
 };
-use planet_gen::planet::{DerivedProperties, PlanetParams};
-use planet_gen::plates::{PlateGenParams, generate_plates};
-use planet_gen::preview::PreviewRenderer;
-use planet_gen::terrain_compute::{TerrainComputePipeline, TerrainGenerationParams};
-use planet_gen::weather::WeatherSnapshot;
+use globesmith::planet::{DerivedProperties, PlanetParams};
+use globesmith::plates::{PlateGenParams, generate_plates};
+use globesmith::preview::PreviewRenderer;
+use globesmith::terrain_compute::{TerrainComputePipeline, TerrainGenerationParams};
+use globesmith::weather::WeatherSnapshot;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -197,7 +197,7 @@ fn u2_8k_artifact(
     )
 }
 
-fn plates(params: &PlanetParams, derived: &DerivedProperties) -> Vec<planet_gen::plates::PlateGpu> {
+fn plates(params: &PlanetParams, derived: &DerivedProperties) -> Vec<globesmith::plates::PlateGpu> {
     generate_plates(&PlateGenParams {
         seed: params.seed,
         mass_earth: params.mass_earth,
@@ -365,10 +365,10 @@ fn run_u2_8k() {
         albedo_ao: None,
         cloud_thin_lift: 0.0,
         cloud_synthesis: 0.0,
-        storm_intensity: planet_gen::cloud_synthesis::DEFAULT_STORM_INTENSITY,
+        storm_intensity: globesmith::cloud_synthesis::DEFAULT_STORM_INTENSITY,
         lava_glow: 0.0,
         star_direction: [0.0, 0.0, 1.0],
-        river_meshes: planet_gen::rivers::MeshCache::default(),
+        river_meshes: globesmith::rivers::MeshCache::default(),
     };
     let (progress, _progress_rx) = std::sync::mpsc::channel();
     let started = Instant::now();

@@ -51,7 +51,7 @@ jobs:
 
       # The other binaries are desktop tools, so only the app is checked.
       - name: Clippy (wasm32)
-        run: cargo clippy --target wasm32-unknown-unknown --lib --bin planet-gen -- -D warnings
+        run: cargo clippy --target wasm32-unknown-unknown --lib --bin globesmith -- -D warnings
 
       - name: Build site
         run: trunk build --release

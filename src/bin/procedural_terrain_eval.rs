@@ -1,7 +1,7 @@
 #[path = "procedural_terrain_eval/terrain_evaluator_artifact.rs"]
 mod terrain_evaluator_artifact;
 
-use planet_gen::{
+use globesmith::{
     cube_sphere::cube_to_sphere,
     gpu::GpuContext,
     planet::{DerivedProperties, PlanetParams},
@@ -1232,7 +1232,7 @@ fn preview_uniforms(params: &PlanetParams, derived: &DerivedProperties) -> Previ
         show_cities: 0.,
         cloud_opacity: 0.,
         cloud_advection: 0.,
-        rotation_rate: planet_gen::terrain_compute::earth_relative_rotation_rate(
+        rotation_rate: globesmith::terrain_compute::earth_relative_rotation_rate(
             derived.rotation_rate_rad_s,
         ),
         atm_pressure: derived.surface_pressure_bar,
@@ -1253,7 +1253,7 @@ fn preview_uniforms(params: &PlanetParams, derived: &DerivedProperties) -> Previ
         ozone: 0.0,
         rayleigh: 1.0,
         methane: 0.0,
-        aurora: planet_gen::aurora::AuroraUniforms::default(),
+        aurora: globesmith::aurora::AuroraUniforms::default(),
         cloud_column_margin: 0.0,
         camera_distance: 0.0,
         star_red: 1.0,

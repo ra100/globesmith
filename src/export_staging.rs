@@ -539,7 +539,7 @@ impl EquirectStage {
             .map_err(|error| format!("failed to create equirect staging parent: {error}"))?;
         let root = loop {
             let candidate = output_dir.join(format!(
-                ".planet-gen-equirect-stage-{}-{}",
+                ".globesmith-equirect-stage-{}-{}",
                 storage::process_id(),
                 STAGE_ID.fetch_add(1, Ordering::Relaxed)
             ));
@@ -670,7 +670,7 @@ impl FaceStage {
             .map_err(|error| format!("failed to create export staging parent: {error}"))?;
         let root = loop {
             let candidate = output_dir.join(format!(
-                ".planet-gen-stage-{}-{}",
+                ".globesmith-stage-{}-{}",
                 storage::process_id(),
                 STAGE_ID.fetch_add(1, Ordering::Relaxed)
             ));
@@ -979,7 +979,7 @@ mod tests {
     #[test]
     fn equirect_intermediate_creation_failure_cleans_up_root() {
         let parent = std::env::temp_dir().join(format!(
-            "planet-gen-equirect-create-failure-{}-{}",
+            "globesmith-equirect-create-failure-{}-{}",
             std::process::id(),
             STAGE_ID.fetch_add(1, Ordering::Relaxed)
         ));
@@ -1006,7 +1006,7 @@ mod tests {
     #[test]
     fn reads_staged_tile_regions_without_loading_the_face() {
         let root =
-            std::env::temp_dir().join(format!("planet-gen-stage-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-stage-test-{}", std::process::id()));
         let stage = FaceStage::create(
             &root,
             StageMetadata {
@@ -1050,7 +1050,7 @@ mod tests {
     #[test]
     fn stages_are_isolated_and_reject_truncated_faces() {
         let root =
-            std::env::temp_dir().join(format!("planet-gen-stage-isolation-{}", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-stage-isolation-{}", std::process::id()));
         let metadata = StageMetadata {
             face_resolution: 2,
             components: 1,
@@ -1152,7 +1152,7 @@ mod tests {
 
     fn staged_faces(resolution: u32, components: u32) -> (FaceStage, [Vec<f32>; 6]) {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-staged-sampler-{}-{}",
+            "globesmith-staged-sampler-{}-{}",
             std::process::id(),
             STAGE_ID.fetch_add(1, Ordering::Relaxed)
         ));

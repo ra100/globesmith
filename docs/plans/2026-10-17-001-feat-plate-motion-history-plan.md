@@ -3,7 +3,7 @@ title: "feat: Plate motion history (geologic time, collision history, superconti
 type: feat
 status: completed
 date: 2026-10-17
-origin: "Plans.md Phase 9b tasks 9b.3–9b.5; user request in the PlanetGen project thread to continue 9b.3–9b.5"
+origin: "Plans.md Phase 9b tasks 9b.3–9b.5; user request in the GlobeSmith project thread to continue 9b.3–9b.5"
 ---
 
 # Plate motion history — implementation plan

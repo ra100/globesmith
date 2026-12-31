@@ -16,11 +16,11 @@ Releases are built by [`.github/workflows/release.yml`](../.github/workflows/rel
 
 | Bundle | Built on | Notes |
 | --- | --- | --- |
-| `planet-gen-X.Y.Z-linux-x86_64.tar.gz`, `-linux-arm64.tar.gz` | Ubuntu 22.04 (x64 and Arm runners) | OpenEXR linked statically from vcpkg; binary, `.desktop` entry, icon, `install.sh` |
-| `planet-gen-X.Y.Z-macos-arm64.dmg`, `-macos-x86_64.dmg` | macOS (Apple Silicon; the Intel build is cross-compiled) | `Planet Gen.app`, OpenEXR static, ad-hoc signed (not notarized) |
-| `planet-gen-X.Y.Z-windows-x86_64.zip` | Windows | `planet-gen.exe` with the OpenEXR DLLs beside it |
-| `planet-gen-blender-X.Y.Z.zip` | Ubuntu | Blender 4.2+ extension (manifest at the zip root) |
-| `planet-gen-blender-X.Y.Z-legacy.zip` | Ubuntu | Blender 4.1 add-on (`planetgen_addon/` folder) |
+| `globesmith-X.Y.Z-linux-x86_64.tar.gz`, `-linux-arm64.tar.gz` | Ubuntu 22.04 (x64 and Arm runners) | OpenEXR linked statically from vcpkg; binary, `.desktop` entry, icon, `install.sh` |
+| `globesmith-X.Y.Z-macos-arm64.dmg`, `-macos-x86_64.dmg` | macOS (Apple Silicon; the Intel build is cross-compiled) | `GlobeSmith.app`, OpenEXR static, ad-hoc signed (not notarized) |
+| `globesmith-X.Y.Z-windows-x86_64.zip` | Windows | `globesmith.exe` with the OpenEXR DLLs beside it |
+| `globesmith-blender-X.Y.Z.zip` | Ubuntu | Blender 4.2+ extension (manifest at the zip root) |
+| `globesmith-blender-X.Y.Z-legacy.zip` | Ubuntu | Blender 4.1 add-on (`globesmith_addon/` folder) |
 
 Each platform job runs the packaged binary with `--version`, and the Linux and macOS jobs fail if the binary still links OpenEXR dynamically.
 

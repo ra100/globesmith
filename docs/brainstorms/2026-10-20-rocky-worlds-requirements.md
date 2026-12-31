@@ -1,7 +1,7 @@
 ---
 date: 2026-10-20
 topic: rocky-worlds
-origin: R in the PlanetGen project thread (2026-10-20)
+origin: R in the GlobeSmith project thread (2026-10-20)
 ---
 
 # Rocky worlds: Moon-like and Mars-like planets

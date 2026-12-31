@@ -131,7 +131,7 @@ mod tests {
     #[test]
     fn streams_16_bit_rows_with_the_declared_png_depth() {
         let path = std::env::temp_dir().join(format!(
-            "planet-gen-png-writer-{}-{}.png",
+            "globesmith-png-writer-{}-{}.png",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn incomplete_or_dropped_pngs_are_not_published() {
         let path = std::env::temp_dir().join(format!(
-            "planet-gen-png-drop-{}-{}.png",
+            "globesmith-png-drop-{}-{}.png",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

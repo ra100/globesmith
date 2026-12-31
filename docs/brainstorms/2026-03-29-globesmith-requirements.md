@@ -1,9 +1,9 @@
 ---
 date: 2026-03-29
-topic: planet-gen-core
+topic: globesmith-core
 ---
 
-# Planet Gen — Procedural Planet Asset Generator
+# GlobeSmith — Procedural Planet Asset Generator
 
 ## Problem Frame
 

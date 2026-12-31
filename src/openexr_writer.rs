@@ -64,28 +64,28 @@ mod native {
     use std::path::Path;
 
     unsafe extern "C" {
-        fn planet_gen_exr_open(
+        fn globesmith_exr_open(
             path: *const c_char,
             width: i32,
             height: i32,
             channels: *const *const c_char,
             channel_count: i32,
         ) -> *mut std::ffi::c_void;
-        fn planet_gen_exr_write_scanline(
+        fn globesmith_exr_write_scanline(
             writer: *mut std::ffi::c_void,
             y: i32,
             pixels: *const f32,
             channels: *const *const c_char,
             channel_count: i32,
         ) -> i32;
-        fn planet_gen_exr_close(writer: *mut std::ffi::c_void);
-        fn planet_gen_exr_last_error() -> *const c_char;
+        fn globesmith_exr_close(writer: *mut std::ffi::c_void);
+        fn globesmith_exr_last_error() -> *const c_char;
     }
 
     fn native_error() -> String {
         // SAFETY: the native function returns a thread-local, NUL-terminated string valid until
         // the next native writer call on this thread.
-        let error = unsafe { planet_gen_exr_last_error() };
+        let error = unsafe { globesmith_exr_last_error() };
         if error.is_null() {
             "unknown native OpenEXR error".into()
         } else {
@@ -146,7 +146,7 @@ mod native {
             // SAFETY: path and channel pointers are valid NUL-terminated strings for this call;
             // dimensions and channel count were validated above.
             let writer = unsafe {
-                planet_gen_exr_open(
+                globesmith_exr_open(
                     path.as_ptr(),
                     width as i32,
                     height as i32,
@@ -188,7 +188,7 @@ mod native {
             // SAFETY: writer is owned by self, pixels holds one interleaved row with the validated
             // width and channel count, and the channel pointers outlive this call.
             let written = unsafe {
-                planet_gen_exr_write_scanline(
+                globesmith_exr_write_scanline(
                     self.writer,
                     self.next_row as i32,
                     pixels.as_ptr(),
@@ -209,8 +209,8 @@ mod native {
 
     impl Drop for ScanlineExrWriter {
         fn drop(&mut self) {
-            // SAFETY: writer is created by planet_gen_exr_open and is closed exactly once here.
-            unsafe { planet_gen_exr_close(self.writer) };
+            // SAFETY: writer is created by globesmith_exr_open and is closed exactly once here.
+            unsafe { globesmith_exr_close(self.writer) };
         }
     }
 
@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn writes_named_float_zip_scanlines_atomically() {
         let path =
-            std::env::temp_dir().join(format!("planet-gen-openexr-{}.exr", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-openexr-{}.exr", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let mut writer = AtomicScanlineExrWriter::create(&path, 2, 2, &["Y", "coverage"]).unwrap();
         writer.write_scanline(&[0.0, 0.25, 1.0, 0.75]).unwrap();
@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn incomplete_named_output_is_never_published() {
         let path = std::env::temp_dir().join(format!(
-            "planet-gen-openexr-incomplete-{}.exr",
+            "globesmith-openexr-incomplete-{}.exr",
             std::process::id()
         ));
         let staging = path.with_extension("exr.part");
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn dropped_writer_closes_before_removing_the_partial_file() {
         let path = std::env::temp_dir().join(format!(
-            "planet-gen-openexr-drop-{}.exr",
+            "globesmith-openexr-drop-{}.exr",
             std::process::id()
         ));
         let staging = path.with_extension("exr.part");
@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn failed_scanline_write_cleans_the_partial_on_drop() {
         let path = std::env::temp_dir().join(format!(
-            "planet-gen-openexr-write-failure-{}.exr",
+            "globesmith-openexr-write-failure-{}.exr",
             std::process::id()
         ));
         let staging = path.with_extension("exr.part");

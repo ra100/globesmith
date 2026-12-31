@@ -1,14 +1,14 @@
 ---
 date: 2026-10-28
 topic: giants-icy-worlds-rings
-origin: R in the PlanetGen project thread (2026-10-28)
+origin: R in the GlobeSmith project thread (2026-10-28)
 ---
 
 # Giant planets, icy worlds and rings
 
 ## Problem
 
-PlanetGen only makes rocky planets. Mass stops at 10 M⊕ in the UI (20 in
+GlobeSmith only makes rocky planets. Mass stops at 10 M⊕ in the UI (20 in
 validation) and every planet, whatever its mass or distance, renders as a
 terrain with oceans, biomes and Earth clouds. There are no gas giants, no
 ice giants, and icy moons render as grey lunar regolith. The ring system

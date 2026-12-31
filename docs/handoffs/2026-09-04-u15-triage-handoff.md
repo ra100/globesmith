@@ -92,9 +92,9 @@ bring a per-sub-gate Option C proposal with numbers for the user to rule on.
   For debugging a crash, drop the prefix.
 - Build: `rtk cargo build --release --features validation --bin sweep`
 - Validate (perf is PARKED — always use the env var):
-  `PLANET_GEN_IGNORE_PERF_GATES=1 rtk target/release/sweep --weather-validation --size 512 --output-dir <dir>`
+  `GLOBESMITH_IGNORE_PERF_GATES=1 rtk target/release/sweep --weather-validation --size 512 --output-dir <dir>`
   Exit 101 while gates are red. Perf p95 failures print as "ignored via
-  PLANET_GEN_IGNORE_PERF_GATES=1" and are non-fatal (user ruling 2026-09-04;
+  GLOBESMITH_IGNORE_PERF_GATES=1" and are non-fatal (user ruling 2026-09-04;
   switch implemented in `c50c7b8`).
 - Lib suite: `rtk cargo test --release --features validation --lib` (~3.5 min,
   currently 179 passed / 0 failed / 3 ignored).

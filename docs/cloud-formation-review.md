@@ -77,7 +77,7 @@ reproduce all terrain, planet physics and camera settings in that file.
 
 ## Checks and limits
 
-Release builds for `planet-gen` and `realism_capture`, plus `cargo check
+Release builds for `globesmith` and `realism_capture`, plus `cargo check
 --all-targets`, completed. Captures run the actual GPU shaders on llvmpipe;
 interactive preview and offline PNG output differ by at most one byte per color
 channel. Automated tests were not run. Existing fixtures that required the
@@ -93,5 +93,5 @@ RGBA16Float state textures grow from about 4.5 MiB to 40.5 MiB; the optional
 R16Float provenance pair budget grows from 384 KiB to 3456 KiB. Removing density
 noise makes rendering simpler, but no overall speedup is claimed.
 
-Restart `target/release/planet-gen` to load the rebuilt shaders and regenerate
+Restart `target/release/globesmith` to load the rebuilt shaders and regenerate
 weather. An already-running process retains its previous shaders.

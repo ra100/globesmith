@@ -1,4 +1,4 @@
-"""Live link to the running Planet Gen app.
+"""Live link to the running GlobeSmith app.
 
 The app listens on this computer and makes new maps whenever its planet changes.
 This module connects to it, puts the planet and its clouds in the scene, and
@@ -40,19 +40,19 @@ APP_VIEWS = (
     ("CAMERA", "Camera", "The app looks through the scene's camera"),
     ("VIEWPORT", "Viewport", "The app looks as the largest 3D viewport does"),
 )
-IMAGE_PREFIX = "PlanetGen Live "
+IMAGE_PREFIX = "GlobeSmith Live "
 # Added to the name of a map that was replaced.
 SPENT = " (old)"
-COLLECTION = "Planet Gen Live"
-PLANET = "Planet Gen Planet"
-CLOUDS = "Planet Gen Clouds"
-CUTOUT = "Planet Gen Cutout"
+COLLECTION = "GlobeSmith Live"
+PLANET = "GlobeSmith Planet"
+CLOUDS = "GlobeSmith Clouds"
+CUTOUT = "GlobeSmith Cutout"
 # Added to the name of an object's copy that only lights the viewports.
 LIGHT_ONLY = " Light"
 PREPARING = "Preparing the planet's shader"
-MATERIAL = "Planet Gen Live Surface"
-BUMP_NODE = "Planet Gen Relief"
-SEA_NODE = "Planet Gen Sea Level"
+MATERIAL = "GlobeSmith Live Surface"
+BUMP_NODE = "GlobeSmith Relief"
+SEA_NODE = "GlobeSmith Sea Level"
 # Clouds stand this far out, in planet radii: high enough to clear the ground of
 # a sphere mesh.
 CLOUD_SHELL = 1.004
@@ -75,7 +75,7 @@ def address_path():
         base = os.environ.get("LOCALAPPDATA", "")
     else:
         base = os.path.join(os.path.expanduser("~"), ".cache")
-    return os.path.join(base, "planet-gen", "blender-link.json")
+    return os.path.join(base, "globesmith", "blender-link.json")
 
 
 class Link:
@@ -87,7 +87,7 @@ class Link:
                 address = json.load(file)
             self.socket = socket.create_connection(("127.0.0.1", address["port"]), timeout=1.0)
         except (OSError, ValueError, KeyError) as error:
-            raise ConnectionError("Start the Planet Gen app first (newer than 0.7)") from error
+            raise ConnectionError("Start the GlobeSmith app first") from error
         self.socket.setblocking(False)
         self.received = b""
         self.outgoing = b""
@@ -159,7 +159,7 @@ class Link:
             while True:
                 data = self.socket.recv(65536)
                 if not data:
-                    raise ConnectionError("Planet Gen was closed")
+                    raise ConnectionError("GlobeSmith was closed")
                 self.received += data
         except BlockingIOError:
             pass
@@ -257,7 +257,7 @@ def _scene():
 def _followed_camera(scene):
     """Turn and place of the camera that the app is to look through, its projection,
     and whether its rays are parallel. None if there is no such camera."""
-    view = scene.planetgen_live_camera
+    view = scene.globesmith_live_camera
     if view == "VIEWPORT":
         region = _viewport()
         if region is None:
@@ -335,7 +335,7 @@ def draw_layers(scene, animation):
     """Lets the app draw the planet, the stars and the sun for the scene's camera.
     Raises ValueError with a reason to show."""
     if _link is None or PLANET not in bpy.data.objects:
-        raise ValueError("Connect to the Planet Gen app first")
+        raise ValueError("Connect to the GlobeSmith app first")
     layers.start(scene, animation)
 
 
@@ -367,7 +367,7 @@ def poll():
         for message in _link.messages():
             _handle(message)
         if not _link.welcome and time.monotonic() - _link.since > GREETING_SECONDS:
-            raise ConnectionError("Planet Gen does not answer. Is another Blender connected to it?")
+            raise ConnectionError("GlobeSmith does not answer. Is another Blender connected to it?")
         # A render reads the images, so they have to wait for its end.
         if _link.maps is not None and not busy:
             maps, _link.maps = _link.maps, None
@@ -390,7 +390,7 @@ def poll():
 def _handle(message):
     if "welcome" in message:
         if message["welcome"]["protocol"] != PROTOCOL:
-            raise ConnectionError("This add-on and the Planet Gen app are of different versions")
+            raise ConnectionError("This add-on and the GlobeSmith app are of different versions")
         _link.welcome = True
         _set_status("Waiting for the planet")
     elif "working" in message:
@@ -427,10 +427,10 @@ def _handle(message):
 def _wants_live_view(scene):
     planet = bpy.data.objects.get(PLANET)
     return (
-        scene.planetgen_live_draw
+        scene.globesmith_live_draw
         and live_view.problem() is None
         # Else the user wants no planet in the picture.
-        and (planet is None or planet.get("planetgen_view", VIEWS[0][0]) == VIEWS[0][0])
+        and (planet is None or planet.get("globesmith_view", VIEWS[0][0]) == VIEWS[0][0])
     )
 
 
@@ -454,9 +454,9 @@ def _follow_live_view():
     try:
         has_changed = _link.view.prepare()
     except Exception as error:  # Blender's gpu module raises nothing narrower.
-        print("Planet Gen:", error)
+        print("GlobeSmith:", error)
         _set_status("This GPU cannot draw the live planet")
-        _scene().planetgen_live_draw = False
+        _scene().globesmith_live_draw = False
         return
     if has_changed:
         _end_preparing()
@@ -488,7 +488,7 @@ def _viewport_regions():
 def show_live_view(is_shown):
     """While the viewports draw the planet, its clouds and air there only light the
     scene: copies that no camera sees take their place. Renders keep the originals."""
-    for name, mark in ((CLOUDS, "planetgen_clouds"), (air.AIR, "planetgen_air")):
+    for name, mark in ((CLOUDS, "globesmith_clouds"), (air.AIR, "globesmith_air")):
         original, copy = bpy.data.objects.get(name), bpy.data.objects.get(name + LIGHT_ONLY)
         # Not every planet has clouds and air.
         exists = original is not None and original.get(mark, True)
@@ -513,7 +513,7 @@ def _shell_radius():
     their depth in the viewport even where the camera does not see them."""
     radius = CLOUD_SHELL
     shell = bpy.data.objects.get(air.AIR)
-    if shell is not None and shell.get("planetgen_air", True):
+    if shell is not None and shell.get("globesmith_air", True):
         radius = max(radius, shell.scale.x)
     return radius * 1.0002
 
@@ -667,10 +667,10 @@ def _show_clouds(folder, planet, collection, has_clouds):
             # Moving or turning the planet takes its clouds along.
             shell.parent = planet
     # Only on a change, so that a shell the user has hidden stays hidden.
-    if shell is not None and shell.get("planetgen_clouds", True) != has_clouds:
+    if shell is not None and shell.get("globesmith_clouds", True) != has_clouds:
         shell.hide_viewport = shell.hide_render = not has_clouds
     if shell is not None:
-        shell["planetgen_clouds"] = has_clouds
+        shell["globesmith_clouds"] = has_clouds
 
 
 def _collection():
@@ -694,7 +694,7 @@ def show_light(light):
 
     planet = bpy.data.objects[PLANET]
     air.show(light, planet, _collection(), swap, _sphere)
-    set_view(planet.get("planetgen_view", VIEWS[0][0]))
+    set_view(planet.get("globesmith_view", VIEWS[0][0]))
 
 
 def set_view(view):
@@ -702,7 +702,7 @@ def set_view(view):
     planet = bpy.data.objects.get(PLANET)
     if planet is None:
         return
-    planet["planetgen_view"] = view
+    planet["globesmith_view"] = view
     for name in (PLANET, CLOUDS, air.AIR):
         obj = bpy.data.objects.get(name)
         if obj is not None:
@@ -737,13 +737,13 @@ def show(maps):
 
     if BUMP_NODE in nodes and not (material.node_tree.animation_data and material.node_tree.animation_data.drivers):
         _scale_relief(nodes[BUMP_NODE].inputs["Distance"], planet)
-    planet["planetgen_relief"] = KM_PER_HEIGHT_UNIT / maps["radius_km"]
-    planet["planetgen_radius_km"] = maps["radius_km"]
+    planet["globesmith_relief"] = KM_PER_HEIGHT_UNIT / maps["radius_km"]
+    planet["globesmith_radius_km"] = maps["radius_km"]
 
     _show_clouds(folder, planet, collection, maps["clouds"])
-    set_view(planet.get("planetgen_view", VIEWS[0][0]))
+    set_view(planet.get("globesmith_view", VIEWS[0][0]))
     # The settings travel in the file, so that this planet can be opened again.
-    planet["planetgen_planet"] = json.dumps(maps["planet"])
+    planet["globesmith_planet"] = json.dumps(maps["planet"])
 
 
 def _scale_relief(distance, planet):
@@ -752,7 +752,7 @@ def _scale_relief(distance, planet):
     driver = distance.driver_add("default_value").driver
     driver.type = "SCRIPTED"
     for name, kind, target in (
-        ("relief", "SINGLE_PROP", {"id": planet, "data_path": '["planetgen_relief"]'}),
+        ("relief", "SINGLE_PROP", {"id": planet, "data_path": '["globesmith_relief"]'}),
         ("size", "TRANSFORMS", {"id": planet, "transform_type": "SCALE_X", "transform_space": "WORLD_SPACE"}),
     ):
         variable = driver.variables.new()
@@ -778,7 +778,7 @@ def set_real_size(scene, altitude_km):
             obj.rotation_mode = "XYZ"
             obj.rotation_euler = (turn @ obj.matrix_world.to_quaternion()).to_euler("XYZ")
     units = 1000.0 / scene.unit_settings.scale_length
-    radius = planet["planetgen_radius_km"] * units
+    radius = planet["globesmith_radius_km"] * units
     planet.scale = (radius, radius, radius)
     planet.location = (0.0, 0.0, -radius - altitude_km * units)
     if scene.camera is not None and scene.camera.type == "CAMERA":

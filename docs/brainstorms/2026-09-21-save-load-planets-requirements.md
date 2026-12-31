@@ -44,7 +44,7 @@ Two top-bar actions:
 ## Design decisions
 
 - **Format:** pretty-printed JSON, flat struct with a leading
-  `format: "planet-gen"` magic string and `version: 1`. Single-author format;
+  `format: "globesmith"` magic string and `version: 1`. Single-author format;
   stays greppable/diffable. Extension `.json`.
 - **Forward compatibility:** missing fields fall back to factory defaults
   (struct-level `#[serde(default)]` + hand-written `Default` mirroring the app

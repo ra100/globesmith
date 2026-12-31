@@ -86,11 +86,11 @@ coefficients and edge entrainment are calibrated approximations.
 
 ## Build and review
 
-Release builds of `planet-gen` and `realism_capture`, and `cargo check
+Release builds of `globesmith` and `realism_capture`, and `cargo check
 --all-targets`, completed. GPU captures use llvmpipe. Formal automated tests
 were not run. All three controls' density and daylight PNGs match the
 interactive preview within one byte per color channel. Their density images
 are identical with rendering detail enabled and disabled: no additional
 opacity field is being stamped into the rendered clouds. `git diff --check`
-passed and the graft cache was refreshed. Restart `target/release/planet-gen`
+passed and the graft cache was refreshed. Restart `target/release/globesmith`
 and regenerate the clouds to load the rebuilt embedded shaders.

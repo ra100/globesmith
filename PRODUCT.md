@@ -10,7 +10,7 @@ General creators exploring physically plausible planets. They need to make usefu
 
 ## Product Purpose
 
-Planet Gen lets creators generate and explore physically plausible planets through approachable controls backed by scientific models. Its planned detailed-terrain path keeps model availability, download, generation, validation, application, and procedural fallback inside the app while exposing provenance only when needed.
+GlobeSmith lets creators generate and explore physically plausible planets through approachable controls backed by scientific models. Its planned detailed-terrain path keeps model availability, download, generation, validation, application, and procedural fallback inside the app while exposing provenance only when needed.
 
 This is a future, gated direction. UI implementation waits for the native feasibility spike and model/distribution approval; it must not claim that managed models or detailed terrain generation already work. The approved implementation direction is a local native Rust-facing ONNX/CUDA worker, but that terminology never belongs in the primary creator workflow. The sole exception is a developer-only, environment-gated model-derived reference-patch preview: pinned reference and file integrity are checked, not scientific suitability; it never changes the globe or exports and makes no product-readiness or model-distribution claim.
 

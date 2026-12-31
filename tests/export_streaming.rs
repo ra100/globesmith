@@ -1,4 +1,4 @@
-use planet_gen::{
+use globesmith::{
     export::{
         CLOUD_DRIVER_FILES, ExportConfig, ExportLayers, MAP_BATCH_SIZE, MAX_OWNED_LIVE_BYTES,
         TILE_SIZE, TileCoordinator, cloud_driver_dimensions, crop_region_bytes,
@@ -19,7 +19,7 @@ fn face_bytes(face: u8, resolution: u32) -> Vec<u8> {
         .collect()
 }
 
-fn region_bytes(full: &[u8], resolution: u32, region: planet_gen::export::TileRegion) -> Vec<u8> {
+fn region_bytes(full: &[u8], resolution: u32, region: globesmith::export::TileRegion) -> Vec<u8> {
     let mut bytes = Vec::with_capacity((region.width * region.height) as usize);
     for y in region.origin_y..region.origin_y + region.height {
         let start = (y * resolution + region.origin_x) as usize;
@@ -28,7 +28,7 @@ fn region_bytes(full: &[u8], resolution: u32, region: planet_gen::export::TileRe
     bytes
 }
 
-fn core_bytes(full: &[u8], resolution: u32, region: planet_gen::export::TileRegion) -> Vec<u8> {
+fn core_bytes(full: &[u8], resolution: u32, region: globesmith::export::TileRegion) -> Vec<u8> {
     let mut bytes = Vec::with_capacity((region.crop_width * region.crop_height) as usize);
     for y in 0..region.crop_height {
         let start = ((region.origin_y + region.crop_y + y) * resolution
@@ -164,16 +164,16 @@ fn eight_k_all_layers() {
         albedo_ao: None,
         cloud_thin_lift: 0.0,
         cloud_synthesis: 0.0,
-        storm_intensity: planet_gen::cloud_synthesis::DEFAULT_STORM_INTENSITY,
+        storm_intensity: globesmith::cloud_synthesis::DEFAULT_STORM_INTENSITY,
         lava_glow: 0.0,
         star_direction: [0.0, 0.0, 1.0],
-        river_meshes: planet_gen::rivers::MeshCache::default(),
+        river_meshes: globesmith::rivers::MeshCache::default(),
     };
     let (tx, rx) = channel();
     let monitor = std::thread::spawn(move || {
         let mut previous = String::new();
         for event in rx {
-            if let planet_gen::export::ExportProgress::Progress { message, .. } = event {
+            if let globesmith::export::ExportProgress::Progress { message, .. } = event {
                 let phase = message.split_whitespace().next().unwrap_or("").to_owned();
                 if phase != previous {
                     eprintln!("{message}");
@@ -182,8 +182,8 @@ fn eight_k_all_layers() {
             }
         }
     });
-    let mut timings = planet_gen::export::ExportTimings::default();
-    let output = planet_gen::export::run_export_with_timings(
+    let mut timings = globesmith::export::ExportTimings::default();
+    let output = globesmith::export::run_export_with_timings(
         &gpu,
         &config,
         &params,
@@ -257,7 +257,7 @@ fn map_tile_preflight_rejects_overflow_and_device_limit_before_allocation() {
 #[test]
 fn streamed_layers_release_previous_face_buffers() {
     let gpu = Arc::new(GpuContext::new().expect("GPU init failed"));
-    let root = std::env::temp_dir().join(format!("planet-gen-streaming-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("globesmith-streaming-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let params = PlanetParams::default();
     let derived = DerivedProperties::from_params(&params);
@@ -281,10 +281,10 @@ fn streamed_layers_release_previous_face_buffers() {
         albedo_ao: None,
         cloud_thin_lift: 0.0,
         cloud_synthesis: 0.0,
-        storm_intensity: planet_gen::cloud_synthesis::DEFAULT_STORM_INTENSITY,
+        storm_intensity: globesmith::cloud_synthesis::DEFAULT_STORM_INTENSITY,
         lava_glow: 0.0,
         star_direction: [0.0, 0.0, 1.0],
-        river_meshes: planet_gen::rivers::MeshCache::default(),
+        river_meshes: globesmith::rivers::MeshCache::default(),
     };
     let (progress, _) = channel();
     let result = run_export(
@@ -378,10 +378,10 @@ fn invalid_tile_sizes_are_export_errors() {
             albedo_ao: None,
             cloud_thin_lift: 0.0,
             cloud_synthesis: 0.0,
-            storm_intensity: planet_gen::cloud_synthesis::DEFAULT_STORM_INTENSITY,
+            storm_intensity: globesmith::cloud_synthesis::DEFAULT_STORM_INTENSITY,
             lava_glow: 0.0,
             star_direction: [0.0, 0.0, 1.0],
-            river_meshes: planet_gen::rivers::MeshCache::default(),
+            river_meshes: globesmith::rivers::MeshCache::default(),
         };
         let (progress, _) = channel();
         assert!(

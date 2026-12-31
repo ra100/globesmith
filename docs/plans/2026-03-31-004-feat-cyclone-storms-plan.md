@@ -54,7 +54,7 @@ The cloud layer has good base coverage (Schneider remap, domain-warped fBm, self
   **Approach:**
   - Replace `_pad2: f32` with `storm_count: f32` in PreviewUniforms
   - Add matching field to WGSL Uniforms struct (replace `_pad2: f32`)
-  - Add `storm_count: u32` field to PlanetGenApp (default 0)
+  - Add `storm_count: u32` field to GlobeSmithApp (default 0)
   - Add integer slider 0-8 in Clouds section, triggers `needs_render = true`
   - Pass as `storm_count: self.storm_count as f32` in build_uniforms
 

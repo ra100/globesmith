@@ -1,6 +1,6 @@
 # Credits
 
-Planet Gen stands on published research. This page lists the papers, books and open projects
+GlobeSmith stands on published research. This page lists the papers, books and open projects
 whose methods, formulas or measurements are in the code, and what each one is used for. The
 code is a simplification made for speed and looks, so mistakes in it are ours, not the authors'.
 
@@ -125,7 +125,7 @@ them.
 ## Other sources
 
 - [Worldbuilding Pasta](https://worldbuildingpasta.blogspot.com/), for its climate guides and its [climate runs at different air pressures](https://worldbuildingpasta.blogspot.com/2025/11/climate-explorations-pressure.html), which set how wind and rain follow the pressure. The runs use ExoPlaSim: Paradise et al. (2022), [ExoPlaSim: Extending the Planet Simulator for exoplanets](https://doi.org/10.1093/mnras/stac172), *Monthly Notices of the Royal Astronomical Society*.
-- [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) by Robert Aguilar. Its way of raising mountains along plates gave us ideas; none of its code is in Planet Gen.
+- [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) by Robert Aguilar. Its way of raising mountains along plates gave us ideas; none of its code is in GlobeSmith.
 - [Inigo Quilez](https://iquilezles.org/articles/warp/), for domain warping.
 
 ## Code

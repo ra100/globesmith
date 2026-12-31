@@ -9,7 +9,7 @@ _Sources: planetary-internal-structure-geodynamics.md, planetary-accretion-diffe
 
 This document consolidates deep-dive research on planetary formation, interior structure, and geodynamics into a single reference for procedural planet generation. It covers the full lifecycle from protoplanetary disk structure through accretion, differentiation, internal layering, convection, tectonic regime selection, and eventual geological death. Content that overlaps with the parent `final.md` (frost line table, basic MMSN formulas, bulk Earth composition, basic Rayleigh number, Toomre Q mention) is either omitted or expanded with substantially deeper detail here.
 
-**Key themes for planet-gen:**
+**Key themes for globesmith:**
 
 - Disk structure sets the compositional palette available at each orbital distance
 - Multiple accretion mechanisms (planetesimal, pebble, gravitational instability) operate on different timescales

@@ -43,7 +43,7 @@ use live_view::{Detail, Fields, Live, LiveSender, LiveUniforms, Tiles, View, Vie
 pub const SIZES: [u32; 3] = [1024, 2048, 4096];
 /// Raised when an add-on for the former version cannot talk to the app.
 const PROTOCOL: u32 = 7;
-const FOLDER_PREFIX: &str = "planet-gen-live-";
+const FOLDER_PREFIX: &str = "globesmith-live-";
 const LONGEST_LINE: u64 = 4096;
 /// New maps are made once a setting has not moved in Blender for this long.
 const MAPS_PAUSE: Duration = Duration::from_millis(400);
@@ -1357,7 +1357,7 @@ fn user_folder() -> Option<PathBuf> {
     } else {
         PathBuf::from(std::env::var_os("HOME")?).join(".cache")
     };
-    Some(base.join("planet-gen"))
+    Some(base.join("globesmith"))
 }
 
 fn random_name() -> Result<String, String> {

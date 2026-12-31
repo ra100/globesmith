@@ -144,7 +144,7 @@ class Program:
         self.outputs = len(program["outputs"])
         for slot, name in enumerate(program["outputs"]):
             info.fragment_out(slot, "VEC4", name)
-        interface = gpu.types.GPUStageInterfaceInfo("planetgen_place")
+        interface = gpu.types.GPUStageInterfaceInfo("globesmith_place")
         interface.smooth("VEC2", program["input"])
         info.vertex_out(interface)
         info.vertex_in(0, "VEC2", "corner")
@@ -395,7 +395,7 @@ class Detail:
 def _tile_shader():
     info = gpu.types.GPUShaderCreateInfo()
     info.sampler(0, "FLOAT_2D", "strip")
-    interface = gpu.types.GPUStageInterfaceInfo("planetgen_tile")
+    interface = gpu.types.GPUStageInterfaceInfo("globesmith_tile")
     interface.smooth("VEC2", "at")
     info.vertex_out(interface)
     info.vertex_in(0, "VEC2", "corner")
@@ -457,7 +457,7 @@ class Composite:
         info.push_constant("BOOL", "is_sun")
         # Set by Blender, which knows it by this name.
         info.push_constant("BOOL", "srgbTarget")
-        interface = gpu.types.GPUStageInterfaceInfo("planetgen_composite")
+        interface = gpu.types.GPUStageInterfaceInfo("globesmith_composite")
         interface.smooth("VEC2", "place")
         interface.smooth("VEC2", "ray")
         info.vertex_out(interface)

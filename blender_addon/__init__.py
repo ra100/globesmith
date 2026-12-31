@@ -1,10 +1,10 @@
 bl_info = {
-    "name": "Planet Gen Importer",
-    "author": "Planet Gen",
+    "name": "GlobeSmith Importer",
+    "author": "GlobeSmith",
     "version": (1, 8, 0),
     "blender": (4, 1, 0),
-    "location": "View3D > Sidebar > Planet Gen",
-    "description": "Follow the planet in the running Planet Gen app, or import its exported textures",
+    "location": "View3D > Sidebar > GlobeSmith",
+    "description": "Follow the planet in the running GlobeSmith app, or import its exported textures",
     "category": "Import-Export",
 }
 
@@ -147,9 +147,9 @@ def build_planet_material(name, textures, engine):
 
 # ============ Operators ============
 
-class PLANETGEN_OT_import(bpy.types.Operator, ImportHelper):
+class GLOBESMITH_OT_import(bpy.types.Operator, ImportHelper):
     """Import planet textures from an output directory"""
-    bl_idname = "planetgen.import_textures"
+    bl_idname = "globesmith.import_textures"
     bl_label = "Import Planet"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -162,7 +162,7 @@ class PLANETGEN_OT_import(bpy.types.Operator, ImportHelper):
             self.report({"ERROR"}, f"No planet textures found in {self.directory}")
             return {"CANCELLED"}
 
-        context.scene.planetgen_dir = self.directory
+        context.scene.globesmith_dir = self.directory
         self.report({"INFO"}, f"Loaded {len(textures)} texture(s) from {self.directory}")
         return {"FINISHED"}
 
@@ -171,14 +171,14 @@ class PLANETGEN_OT_import(bpy.types.Operator, ImportHelper):
         return {"RUNNING_MODAL"}
 
 
-class PLANETGEN_OT_create_planet(bpy.types.Operator):
+class GLOBESMITH_OT_create_planet(bpy.types.Operator):
     """Create a new UV sphere with planet material applied"""
-    bl_idname = "planetgen.create_planet"
+    bl_idname = "globesmith.create_planet"
     bl_label = "Create Planet"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        directory = context.scene.planetgen_dir
+        directory = context.scene.globesmith_dir
         if not directory or not os.path.isdir(directory):
             self.report({"ERROR"}, "Import planet textures first")
             return {"CANCELLED"}
@@ -220,14 +220,14 @@ class PLANETGEN_OT_create_planet(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_apply_to_selected(bpy.types.Operator):
+class GLOBESMITH_OT_apply_to_selected(bpy.types.Operator):
     """Apply planet material to the selected mesh object"""
-    bl_idname = "planetgen.apply_to_selected"
+    bl_idname = "globesmith.apply_to_selected"
     bl_label = "Apply to Selected"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        directory = context.scene.planetgen_dir
+        directory = context.scene.globesmith_dir
         if not directory or not os.path.isdir(directory):
             self.report({"ERROR"}, "Import planet textures first")
             return {"CANCELLED"}
@@ -255,14 +255,14 @@ class PLANETGEN_OT_apply_to_selected(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_drive_clouds(bpy.types.Operator):
-    """Build billow clouds on the selected shell from Planet Gen's cloud density and wind maps"""
-    bl_idname = "planetgen.drive_clouds"
+class GLOBESMITH_OT_drive_clouds(bpy.types.Operator):
+    """Build billow clouds on the selected shell from GlobeSmith's cloud density and wind maps"""
+    bl_idname = "globesmith.drive_clouds"
     bl_label = "Drive Clouds"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        directory = context.scene.planetgen_dir
+        directory = context.scene.globesmith_dir
         obj = context.active_object
         if not directory or not os.path.isdir(directory):
             self.report({"ERROR"}, "Import planet textures first")
@@ -275,18 +275,18 @@ class PLANETGEN_OT_drive_clouds(bpy.types.Operator):
         except FileNotFoundError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
-        self.report({"INFO"}, f"Driving {obj.name} with Planet Gen cloud maps")
+        self.report({"INFO"}, f"Driving {obj.name} with GlobeSmith cloud maps")
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_aligned_surface(bpy.types.Operator):
+class GLOBESMITH_OT_aligned_surface(bpy.types.Operator):
     """Put the exported albedo on the selected planet in the cloud drivers' frame"""
-    bl_idname = "planetgen.aligned_surface"
+    bl_idname = "globesmith.aligned_surface"
     bl_label = "Aligned Surface"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        directory = context.scene.planetgen_dir
+        directory = context.scene.globesmith_dir
         obj = context.active_object
         if not directory or not os.path.isdir(directory):
             self.report({"ERROR"}, "Import planet textures first")
@@ -302,23 +302,23 @@ class PLANETGEN_OT_aligned_surface(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_connect(bpy.types.Operator):
-    """Follow the planet in the running Planet Gen app"""
-    bl_idname = "planetgen.connect"
+class GLOBESMITH_OT_connect(bpy.types.Operator):
+    """Follow the planet in the running GlobeSmith app"""
+    bl_idname = "globesmith.connect"
     bl_label = "Connect"
 
     def execute(self, context):
         try:
-            live.connect(int(context.scene.planetgen_live_size))
+            live.connect(int(context.scene.globesmith_live_size))
         except ConnectionError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_disconnect(bpy.types.Operator):
+class GLOBESMITH_OT_disconnect(bpy.types.Operator):
     """Stop following the app. The planet stays as it is"""
-    bl_idname = "planetgen.disconnect"
+    bl_idname = "globesmith.disconnect"
     bl_label = "Disconnect"
 
     def execute(self, context):
@@ -326,9 +326,9 @@ class PLANETGEN_OT_disconnect(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_star_sky(bpy.types.Operator):
+class GLOBESMITH_OT_star_sky(bpy.types.Operator):
     """Use a sky of stars as this scene's world. The former world stays in the file"""
-    bl_idname = "planetgen.star_sky"
+    bl_idname = "globesmith.star_sky"
     bl_label = "Star Sky"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -339,9 +339,9 @@ class PLANETGEN_OT_star_sky(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_real_size(bpy.types.Operator):
+class GLOBESMITH_OT_real_size(bpy.types.Operator):
     """Give the live planet its real size below the middle of the scene, where the ship belongs"""
-    bl_idname = "planetgen.real_size"
+    bl_idname = "globesmith.real_size"
     bl_label = "Real Size"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -355,16 +355,16 @@ class PLANETGEN_OT_real_size(bpy.types.Operator):
 
     @classmethod
     def poll(cls, _context):
-        return "planetgen_radius_km" in bpy.data.objects.get(live.PLANET, ())
+        return "globesmith_radius_km" in bpy.data.objects.get(live.PLANET, ())
 
     def execute(self, context):
         live.set_real_size(context.scene, self.altitude)
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_draw_layers(bpy.types.Operator):
+class GLOBESMITH_OT_draw_layers(bpy.types.Operator):
     """Let the app draw the planet, the stars and the sun as separate pictures for this scene's camera"""
-    bl_idname = "planetgen.draw_layers"
+    bl_idname = "globesmith.draw_layers"
     bl_label = "Draw Layers"
 
     animation: BoolProperty(name="Animation", description="Every frame of the scene", options={"SKIP_SAVE"})
@@ -382,9 +382,9 @@ class PLANETGEN_OT_draw_layers(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_stop_layers(bpy.types.Operator):
+class GLOBESMITH_OT_stop_layers(bpy.types.Operator):
     """Stop after the present frame. The frames drawn so far stay"""
-    bl_idname = "planetgen.stop_layers"
+    bl_idname = "globesmith.stop_layers"
     bl_label = "Stop"
 
     def execute(self, _context):
@@ -392,9 +392,9 @@ class PLANETGEN_OT_stop_layers(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_compose_layers(bpy.types.Operator):
+class GLOBESMITH_OT_compose_layers(bpy.types.Operator):
     """Stack the layers with this scene's render in the compositor, by depth, and cut the live planet out of the render"""
-    bl_idname = "planetgen.compose_layers"
+    bl_idname = "globesmith.compose_layers"
     bl_label = "Combine with Render"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -404,77 +404,77 @@ class PLANETGEN_OT_compose_layers(bpy.types.Operator):
         except ValueError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
-        context.scene.planetgen_live_view = "CUTOUT"
+        context.scene.globesmith_live_view = "CUTOUT"
         return {"FINISHED"}
 
 
 # ============ Panel ============
 
-class PLANETGEN_PT_panel(bpy.types.Panel):
+class GLOBESMITH_PT_panel(bpy.types.Panel):
     bl_label = "Live Planet"
-    bl_idname = "PLANETGEN_PT_panel"
+    bl_idname = "GLOBESMITH_PT_panel"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Planet Gen"
+    bl_category = "GlobeSmith"
 
     def draw(self, context):
         layout = self.layout
         scene = context.scene
 
         column = layout.column(align=True)
-        column.row(align=True).prop(scene, "planetgen_live_size", expand=True)
+        column.row(align=True).prop(scene, "globesmith_live_size", expand=True)
         if live.is_connected():
-            column.operator("planetgen.disconnect", icon="UNLINKED")
+            column.operator("globesmith.disconnect", icon="UNLINKED")
         else:
-            column.operator("planetgen.connect", icon="LINKED")
+            column.operator("globesmith.connect", icon="LINKED")
         layout.label(text=live.status())
         if live.PLANET in bpy.data.objects:
             column = layout.column(align=True)
             column.label(text="Camera Sees")
-            column.row(align=True).prop(scene, "planetgen_live_view", expand=True)
+            column.row(align=True).prop(scene, "globesmith_live_view", expand=True)
             problem = live_view.problem()
             row = column.row()
             row.enabled = problem is None
-            row.prop(scene, "planetgen_live_draw")
+            row.prop(scene, "globesmith_live_draw")
             if problem is not None:
                 column.label(text=problem, icon="INFO")
             column = layout.column(align=True)
             column.label(text="App View")
-            column.row(align=True).prop(scene, "planetgen_live_camera", expand=True)
-            layout.operator("planetgen.real_size", icon="DRIVER_DISTANCE")
-        layout.operator("planetgen.star_sky", icon="WORLD")
+            column.row(align=True).prop(scene, "globesmith_live_camera", expand=True)
+            layout.operator("globesmith.real_size", icon="DRIVER_DISTANCE")
+        layout.operator("globesmith.star_sky", icon="WORLD")
 
 
-class PLANETGEN_PT_layers(bpy.types.Panel):
+class GLOBESMITH_PT_layers(bpy.types.Panel):
     bl_label = "Final Render"
-    bl_idname = "PLANETGEN_PT_layers"
+    bl_idname = "GLOBESMITH_PT_layers"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Planet Gen"
+    bl_category = "GlobeSmith"
     bl_order = 2
 
     def draw(self, context):
         layout = self.layout
-        layout.prop(context.scene, "planetgen_layers_dir")
+        layout.prop(context.scene, "globesmith_layers_dir")
         if layers.is_running():
             layout.label(text=layers.status())
-            layout.operator("planetgen.stop_layers", icon="CANCEL")
+            layout.operator("globesmith.stop_layers", icon="CANCEL")
         else:
             row = layout.row(align=True)
-            row.operator("planetgen.draw_layers", text="Draw Frame", icon="RENDER_STILL")
-            row.operator("planetgen.draw_layers", text="Animation", icon="RENDER_ANIMATION").animation = True
+            row.operator("globesmith.draw_layers", text="Draw Frame", icon="RENDER_STILL")
+            row.operator("globesmith.draw_layers", text="Animation", icon="RENDER_ANIMATION").animation = True
         column = layout.column(align=True)
         column.label(text="Sky")
-        column.row(align=True).prop(context.scene, "planetgen_layers_sky", expand=True)
-        column.operator("planetgen.compose_layers", icon="NODE_COMPOSITING")
+        column.row(align=True).prop(context.scene, "globesmith_layers_sky", expand=True)
+        column.operator("globesmith.compose_layers", icon="NODE_COMPOSITING")
 
 
-class PLANETGEN_PT_export(bpy.types.Panel):
+class GLOBESMITH_PT_export(bpy.types.Panel):
     bl_label = "Exported Planet"
-    bl_idname = "PLANETGEN_PT_export"
+    bl_idname = "GLOBESMITH_PT_export"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Planet Gen"
+    bl_category = "GlobeSmith"
     bl_order = 3
 
     def draw(self, context):
@@ -483,12 +483,12 @@ class PLANETGEN_PT_export(bpy.types.Panel):
 
         # Import section
         layout.label(text="Import", icon="IMPORT")
-        layout.operator("planetgen.import_textures", icon="FILE_FOLDER")
-        if scene.planetgen_dir:
+        layout.operator("globesmith.import_textures", icon="FILE_FOLDER")
+        if scene.globesmith_dir:
             box = layout.box()
-            box.label(text=os.path.basename(scene.planetgen_dir.rstrip("/\\")), icon="CHECKMARK")
+            box.label(text=os.path.basename(scene.globesmith_dir.rstrip("/\\")), icon="CHECKMARK")
             # Show which textures are available
-            textures = load_textures(scene.planetgen_dir)
+            textures = load_textures(scene.globesmith_dir)
             for key in sorted(textures.keys()):
                 box.label(text=f"  {key}", icon="IMAGE_DATA")
 
@@ -497,9 +497,9 @@ class PLANETGEN_PT_export(bpy.types.Panel):
         # Create / Apply section
         layout.label(text="Setup", icon="WORLD")
         row = layout.row(align=True)
-        row.operator("planetgen.create_planet", icon="MESH_UVSPHERE")
+        row.operator("globesmith.create_planet", icon="MESH_UVSPHERE")
         row = layout.row(align=True)
-        row.operator("planetgen.apply_to_selected", icon="MATERIAL")
+        row.operator("globesmith.apply_to_selected", icon="MATERIAL")
         row.enabled = context.active_object is not None and context.active_object.type == "MESH"
 
         layout.separator()
@@ -507,71 +507,71 @@ class PLANETGEN_PT_export(bpy.types.Panel):
         # Cloud bridge: solver placement, procedural detail
         layout.label(text="Clouds", icon="OUTLINER_DATA_VOLUME")
         col = layout.column(align=True)
-        col.operator("planetgen.drive_clouds", icon="MOD_FLUIDSIM")
-        col.operator("planetgen.aligned_surface", icon="WORLD_DATA")
+        col.operator("globesmith.drive_clouds", icon="MOD_FLUIDSIM")
+        col.operator("globesmith.aligned_surface", icon="WORLD_DATA")
         col.enabled = context.active_object is not None and context.active_object.type == "MESH"
 
 
 # ============ Registration ============
 
 classes = (
-    PLANETGEN_OT_import,
-    PLANETGEN_OT_create_planet,
-    PLANETGEN_OT_apply_to_selected,
-    PLANETGEN_OT_drive_clouds,
-    PLANETGEN_OT_aligned_surface,
-    PLANETGEN_OT_connect,
-    PLANETGEN_OT_disconnect,
-    PLANETGEN_OT_star_sky,
-    PLANETGEN_OT_real_size,
-    PLANETGEN_OT_draw_layers,
-    PLANETGEN_OT_stop_layers,
-    PLANETGEN_OT_compose_layers,
-    PLANETGEN_PT_panel,
-    PLANETGEN_PT_layers,
-    PLANETGEN_PT_export,
+    GLOBESMITH_OT_import,
+    GLOBESMITH_OT_create_planet,
+    GLOBESMITH_OT_apply_to_selected,
+    GLOBESMITH_OT_drive_clouds,
+    GLOBESMITH_OT_aligned_surface,
+    GLOBESMITH_OT_connect,
+    GLOBESMITH_OT_disconnect,
+    GLOBESMITH_OT_star_sky,
+    GLOBESMITH_OT_real_size,
+    GLOBESMITH_OT_draw_layers,
+    GLOBESMITH_OT_stop_layers,
+    GLOBESMITH_OT_compose_layers,
+    GLOBESMITH_PT_panel,
+    GLOBESMITH_PT_layers,
+    GLOBESMITH_PT_export,
 )
 
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.types.Scene.planetgen_dir = StringProperty(
+    bpy.types.Scene.globesmith_dir = StringProperty(
         name="Planet Directory",
         description="Path to the imported planet texture directory",
         default="",
         subtype="DIR_PATH",
     )
-    bpy.types.Scene.planetgen_live_size = EnumProperty(
+    bpy.types.Scene.globesmith_live_size = EnumProperty(
         name="Map Size",
         description="Height of the maps that follow the app",
         items=live.SIZES,
-        update=lambda scene, _context: live.set_size(int(scene.planetgen_live_size)),
+        update=lambda scene, _context: live.set_size(int(scene.globesmith_live_size)),
     )
-    bpy.types.Scene.planetgen_live_view = EnumProperty(
+    bpy.types.Scene.globesmith_live_view = EnumProperty(
         name="Camera Sees",
         description="What the camera sees of the live planet",
         items=live.VIEWS,
-        update=lambda scene, _context: live.set_view(scene.planetgen_live_view),
+        update=lambda scene, _context: live.set_view(scene.globesmith_live_view),
     )
-    bpy.types.Scene.planetgen_live_draw = BoolProperty(
+    bpy.types.Scene.globesmith_live_draw = BoolProperty(
         name="App's Look in Viewport",
         description="Rendered and material preview viewports draw the planet with the app's own shader "
         "instead of its maps. The maps still light the scene, and renders use them",
         default=True,
     )
-    bpy.types.Scene.planetgen_live_camera = EnumProperty(
+    bpy.types.Scene.globesmith_live_camera = EnumProperty(
         name="App View",
-        description="Whose view the Planet Gen app shows",
+        description="Whose view the GlobeSmith app shows",
         items=live.APP_VIEWS,
     )
-    bpy.types.Scene.planetgen_layers_dir = StringProperty(
+    bpy.types.Scene.globesmith_layers_dir = StringProperty(
         name="Folder",
         description="Where the app writes the planet, the stars and the sun for the compositor",
         default="//planet_layers/",
         subtype="DIR_PATH",
     )
-    bpy.types.Scene.planetgen_layers_sky = EnumProperty(
+    bpy.types.Scene.globesmith_layers_sky = EnumProperty(
         name="Sky",
         description="What stands behind everything",
         items=layers.SKIES,
@@ -583,15 +583,15 @@ def register():
 def unregister():
     live.unregister()
     controls.unregister()
-    del bpy.types.Scene.planetgen_live_size
-    del bpy.types.Scene.planetgen_live_view
-    del bpy.types.Scene.planetgen_live_draw
-    del bpy.types.Scene.planetgen_live_camera
-    del bpy.types.Scene.planetgen_layers_dir
-    del bpy.types.Scene.planetgen_layers_sky
+    del bpy.types.Scene.globesmith_live_size
+    del bpy.types.Scene.globesmith_live_view
+    del bpy.types.Scene.globesmith_live_draw
+    del bpy.types.Scene.globesmith_live_camera
+    del bpy.types.Scene.globesmith_layers_dir
+    del bpy.types.Scene.globesmith_layers_sky
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
-    del bpy.types.Scene.planetgen_dir
+    del bpy.types.Scene.globesmith_dir
 
 
 if __name__ == "__main__":

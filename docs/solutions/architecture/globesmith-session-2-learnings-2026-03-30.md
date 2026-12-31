@@ -1,15 +1,15 @@
 ---
-title: "Planet Gen Session 2: Tectonic Plates, Climate, Erosion"
+title: "GlobeSmith Session 2: Tectonic Plates, Climate, Erosion"
 category: architecture
 date: 2026-03-30
-tags: [planet-gen, tectonic-plates, climate, erosion, biomes, gpu-compute, wgsl, procedural-generation]
+tags: [globesmith, tectonic-plates, climate, erosion, biomes, gpu-compute, wgsl, procedural-generation]
 module: terrain_compute, preview
 component: plates.wgsl, erosion.wgsl, preview_cubemap.wgsl
 problem_type: feature_development
 severity: medium
 ---
 
-# Planet Gen Session 2: Tectonic Plates, Climate Systems, Erosion
+# GlobeSmith Session 2: Tectonic Plates, Climate Systems, Erosion
 
 ## Problem
 

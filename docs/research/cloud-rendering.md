@@ -8,7 +8,7 @@ _Research date: 2026-03-28 / Consolidated: 2026-04-02_
 ## Executive Summary
 
 This document consolidates implementation-ready cloud rendering and atmosphere techniques for
-Planet Gen's procedural planet pipeline. It covers noise generation (domain-warped fBm as a
+GlobeSmith's procedural planet pipeline. It covers noise generation (domain-warped fBm as a
 Worley substitute), climate-driven coverage modulation that avoids latitude banding, the
 CDF-compensated coverage slider, Beer-Lambert transmittance and Henyey-Greenstein phase
 functions for lighting, self-shadowing, temporal reprojection for performance, cloud shadow
@@ -639,7 +639,7 @@ For a procedural planet renderer, the camera can be anywhere from ground level t
 | Atmosphere Sky-View | 96x50              | 128x64             | 200x100           | 200x100             |
 | Atmosphere Aerial   | 32x32x16           | 32x32x32           | 64x64x32          | 64x64x64            |
 
-### 11.3 2D Shell Cost Estimate (Planet Gen Preview)
+### 11.3 2D Shell Cost Estimate (GlobeSmith Preview)
 
 For our 2D shell approach (no volumetric ray marching):
 

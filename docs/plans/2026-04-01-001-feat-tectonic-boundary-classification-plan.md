@@ -105,7 +105,7 @@ All plate boundaries currently produce mountains regardless of geological contex
   - Modify: `src/app.rs` (add `tectonics_mode: u32` field, UI dropdown)
 
   **Approach:**
-  - Add `tectonics_mode: u32` to `PlanetGenApp` (0=Quick, 1=Classified)
+  - Add `tectonics_mode: u32` to `GlobeSmithApp` (0=Quick, 1=Classified)
   - Add dropdown in Advanced Tweaks after the existing plate controls
   - When mode changes, trigger `needs_terrain = true`
   - Pass mode to `PlateGenParams` so `generate_plates()` knows whether to compute velocities

@@ -1,11 +1,21 @@
 # Changelog
 
-All notable changes to Planet Gen are recorded here. The format follows
+All notable changes to GlobeSmith are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor releases may change
 behaviour).
 
 ## [Unreleased]
+
+### Changed
+
+- **Planet Gen is now called GlobeSmith.** Planet files and planet links made before
+  still open, and the app takes over your settings. The browser version moved to
+  <https://ra100.github.io/globesmith/>: in an older link, replace `planet-gen` with
+  `globesmith`. In Blender, remove the add-on "Planet Gen Importer" before you install
+  "GlobeSmith Importer", and connect again in scenes made with the old one: the
+  objects have new names. Linux: `install.sh` replaces the old install. Windows and
+  macOS: delete the old app yourself.
 
 ### Fixed
 
@@ -27,7 +37,7 @@ behaviour).
 
 ### Added
 
-- Live link to Blender: press Connect in the add-on's Planet Gen panel and the planet
+- Live link to Blender: press Connect in the add-on's GlobeSmith panel and the planet
   with its clouds appears in the scene. It then follows every change made in the app,
   also in an open Cycles or EEVEE viewport. The maps are 1K at first, 2K or 4K on
   request, and stay in the .blend file. The BLENDER section in the app's right panel
@@ -94,7 +104,7 @@ behaviour).
 - SHOW NEXT under Storm count turns the planet to the next storm. If a planet can't have
   storms, the panel says why.
 - Credits: [CREDITS.md](CREDITS.md) lists the research papers and open projects behind
-  Planet Gen, and comes with every download.
+  GlobeSmith, and comes with every download.
 
 ### Changed
 
@@ -186,7 +196,7 @@ behaviour).
 - COPY LINK (C) copies a link that opens the planet in the browser version.
 - SAVE TURNTABLE writes one full turn of the planet as PNG frames that loop.
 - Planet files open by dropping them onto the window or with
-  `planet-gen FILE.json`.
+  `globesmith FILE.json`.
 - Release bundles for Intel Macs and Linux on Arm.
 
 ### Changed
@@ -255,7 +265,7 @@ behaviour).
 ### Added
 
 - Browser version: the whole app runs in a WebGPU browser at
-  https://ra100.github.io/planet-gen/, including save, load and texture export
+  https://ra100.github.io/globesmith/, including save, load and texture export
   at 1K and 2K as a ZIP download. See `docs/WEB.md`.
 - WARM JUPITER preset: a Jupiter at 1 AU with bright water clouds.
 
@@ -314,14 +324,14 @@ behaviour).
   (Apple Silicon `.dmg`), a Linux tarball with an `install.sh` for the
   application menu, and the Blender add-on as a 4.2+ extension zip (plus a
   4.1 legacy zip). No Rust or OpenEXR install is needed to run them.
-- `planet-gen --version` and `--help`.
+- `globesmith --version` and `--help`.
 - README sections for downloading, a first planet, and troubleshooting;
   CONTRIBUTING.md, issue templates, and the MIT `LICENSE` file.
 
 ### Changed
 
 - On Windows, release builds no longer open a console window beside the app.
-- `cargo run --release` starts the app without `--bin planet-gen`.
+- `cargo run --release` starts the app without `--bin globesmith`.
 
 ### Fixed
 

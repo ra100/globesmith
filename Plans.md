@@ -1,7 +1,7 @@
-# Planet Gen Plans.md
+# GlobeSmith Plans.md
 
 作成日: 2026-03-29
-Requirements: [docs/brainstorms/2026-03-29-planet-gen-requirements.md](docs/brainstorms/2026-03-29-planet-gen-requirements.md)
+Requirements: [docs/brainstorms/2026-03-29-globesmith-requirements.md](docs/brainstorms/2026-03-29-globesmith-requirements.md)
 
 ---
 
@@ -196,7 +196,7 @@ User-approved follow-up to RV-002 #5: close the documented preview/export diverg
 
 ### Perf-gate ignore switch (c50c7b8)
 
-User-approved: allow ignoring the environmental performance gates to continue work. `PLANET_GEN_IGNORE_PERF_GATES=1` downgrades the three queue p95 checks (generation, render, U3 render fixture) from fatal to reported-only; correctness gates — including parked U15 — are never ignored, and perf stays fatal by default. Verified: target/val-perf-ignore-run.log — 2 perf failures listed as ignored, 15 U15 failures remain fatal (exit 101). Note the environmental load has worsened since val-034 (generation min 664 ms vs 410 ms; U3 p95 10.4 s). User ruling (2026-09-04): **performance parked / side-tracked** — the quiet-window perf re-run is deferred indefinitely; `PLANET_GEN_IGNORE_PERF_GATES=1` is the standing convention for validation runs on this box until the user reopens it. Perf gate thresholds and code are unchanged; a green perf claim still requires a run without the env var in a quiet window.
+User-approved: allow ignoring the environmental performance gates to continue work. `GLOBESMITH_IGNORE_PERF_GATES=1` downgrades the three queue p95 checks (generation, render, U3 render fixture) from fatal to reported-only; correctness gates — including parked U15 — are never ignored, and perf stays fatal by default. Verified: target/val-perf-ignore-run.log — 2 perf failures listed as ignored, 15 U15 failures remain fatal (exit 101). Note the environmental load has worsened since val-034 (generation min 664 ms vs 410 ms; U3 p95 10.4 s). User ruling (2026-09-04): **performance parked / side-tracked** — the quiet-window perf re-run is deferred indefinitely; `GLOBESMITH_IGNORE_PERF_GATES=1` is the standing convention for validation runs on this box until the user reopens it. Perf gate thresholds and code are unchanged; a green perf claim still requires a run without the env var in a quiet window.
 
 ### FE-090 vegetation → weather feedback (S1 implemented)
 
@@ -212,7 +212,7 @@ User-approved scope: S1 inline per-texel vegetation proxy (the requirements doc'
 | FE-090 #6 | A/B vs baseline target/val-perf-ignore-run: all 16 U14 fixture density images bit-identical; DS-046 equirect cloud maps sub-pixel drift only (ws2: 45/32768 px, max Δ2/255; ws4: 53/32768 px, max Δ1/255) — below perceptual threshold | cc:完了 [7a7ea42] |
 | FE-090 #7 | Plans.md + plan doc stamped (status: completed) | cc:完了 |
 
-Validation (target/val-fe090-run.log, PLANET_GEN_IGNORE_PERF_GATES=1): total gate failures 15 = the same parked U15 set (zero new, zero resolved) + 2 perf gates reported-ignored. Interpretation (plan Findings): in the DS-046 scene ET source magnitude is not the binding limit for land-cloud formation (RV-002 #3: 2.5× LAND_ET_STRENGTH left every A-metric byte-identical — land q_target ≪ q_sat, condensation needs convergence regardless), so S1's scene-scale cloud signature is sub-perceptual there; its measured effect is convective-response modulation (U15 deltas above). User ruling (2026-09-04): **accepted as-is** — the proxy is physically correct plumbing and the sub-perceptual scene-scale signature is documented behavior, not a defect; amplification or deferral remains available if a later phase-change change makes ET rate-limiting.
+Validation (target/val-fe090-run.log, GLOBESMITH_IGNORE_PERF_GATES=1): total gate failures 15 = the same parked U15 set (zero new, zero resolved) + 2 perf gates reported-ignored. Interpretation (plan Findings): in the DS-046 scene ET source magnitude is not the binding limit for land-cloud formation (RV-002 #3: 2.5× LAND_ET_STRENGTH left every A-metric byte-identical — land q_target ≪ q_sat, condensation needs convergence regardless), so S1's scene-scale cloud signature is sub-perceptual there; its measured effect is convective-response modulation (U15 deltas above). User ruling (2026-09-04): **accepted as-is** — the proxy is physically correct plumbing and the sub-perceptual scene-scale signature is documented behavior, not a defect; amplification or deferral remains available if a later phase-change change makes ET rate-limiting.
 
 ---
 
@@ -367,7 +367,7 @@ Diagnosis of the 8K export crash: not an app leak (measured VRAM delta ~350MB). 
 
 ## Phase 13: Blender Cloud Bridge
 
-Planet Gen exports low-resolution cloud, climate and wind driver maps; the Blender add-on keeps the v10 shader's procedural cloud detail and takes placement from the drivers, so close-range clouds stay sharp without a 16K export.
+GlobeSmith exports low-resolution cloud, climate and wind driver maps; the Blender add-on keeps the v10 shader's procedural cloud detail and takes placement from the drivers, so close-range clouds stay sharp without a 16K export.
 
 Plan: [docs/plans/2026-10-12-001-feat-blender-cloud-bridge-plan.md](docs/plans/2026-10-12-001-feat-blender-cloud-bridge-plan.md), billow follow-up: [docs/plans/2026-10-13-001-feat-billow-cloud-bridge-plan.md](docs/plans/2026-10-13-001-feat-billow-cloud-bridge-plan.md)
 
@@ -465,7 +465,7 @@ The export bar showed `EXPORT 104%`: the step total missed the 8K meso terrain a
 
 ## Phase 19: Distribution
 
-Planet Gen could only be run by building it with Rust and OpenEXR. Tagged releases now publish installable bundles for Windows, macOS and Linux plus the Blender add-on, and the README leads with downloads. Release steps: [docs/RELEASING.md](docs/RELEASING.md).
+GlobeSmith could only be run by building it with Rust and OpenEXR. Tagged releases now publish installable bundles for Windows, macOS and Linux plus the Blender add-on, and the README leads with downloads. Release steps: [docs/RELEASING.md](docs/RELEASING.md).
 
 | Task | 内容 | DoD | Depends | Status |
 |------|------|-----|---------|--------|

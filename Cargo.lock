@@ -1531,6 +1531,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "globesmith"
+version = "0.8.0"
+dependencies = [
+ "base64",
+ "bytemuck",
+ "cc",
+ "crc32fast",
+ "eframe",
+ "egui",
+ "env_logger",
+ "exr",
+ "futures-channel",
+ "getrandom 0.3.4",
+ "half",
+ "image",
+ "js-sys",
+ "log",
+ "memmap2",
+ "naga",
+ "pkg-config",
+ "png",
+ "pollster",
+ "rfd",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+ "wgpu",
+]
+
+[[package]]
 name = "glow"
 version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2799,40 +2833,6 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
-
-[[package]]
-name = "planet-gen"
-version = "0.8.0"
-dependencies = [
- "base64",
- "bytemuck",
- "cc",
- "crc32fast",
- "eframe",
- "egui",
- "env_logger",
- "exr",
- "futures-channel",
- "getrandom 0.3.4",
- "half",
- "image",
- "js-sys",
- "log",
- "memmap2",
- "naga",
- "pkg-config",
- "png",
- "pollster",
- "rfd",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "web-time",
- "wgpu",
-]
 
 [[package]]
 name = "png"

@@ -1,7 +1,7 @@
 # Cloud synthesis requirements
 
 Date: 2026-10-18
-Origin: "I strive to get this variance and quality of clouds from the planetgen
+Origin: "I strive to get this variance and quality of clouds from the globesmith
 cloud layer (Solar System Scope `2k_earth_clouds.jpg`), of course in 2-8K
 quality; now it's still just quite boring noise. What would a professional in
 this field do?"
@@ -12,7 +12,7 @@ Measured on the default planet (seed 42) with `cloud_capture`, the exported
 cloud layer (`cloud_density.exr`, same shader as the preview) against Earth
 climatology (ISCCP/MODIS):
 
-| | Planet Gen | Earth |
+| | GlobeSmith | Earth |
 |---|---|---|
 | Cloud fraction (reflectance > 0.1) | 0.17 | ~0.6-0.67 |
 | 50-60 S ocean | 0.16 | ~0.85 |

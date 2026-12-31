@@ -1,6 +1,6 @@
-"""Planet Gen cloud bridge: solver clouds, procedural billow detail in Blender.
+"""GlobeSmith cloud bridge: solver clouds, procedural billow detail in Blender.
 
-Planet Gen's weather solver decides where clouds are. Its ``cloud_density.exr``
+GlobeSmith's weather solver decides where clouds are. Its ``cloud_density.exr``
 (optical depth, equirectangular) is the cloud; a full-size export is too soft at
 close range, so Blender adds detail at render time by *edge erosion*: inverted
 Worley billows (Schneider / Horizon Zero Dawn style) eat into thin areas and
@@ -17,7 +17,7 @@ along the wind, so billows stretch with the flow. Optional extra maps
 (``cloud_drivers.exr``, ``climate_drivers.exr``, opt-in in the exporter) are
 exposed by the driver sampler for custom node work when present.
 
-Usage inside Blender: the Planet Gen add-on panel calls :func:`apply`.
+Usage inside Blender: the GlobeSmith add-on panel calls :func:`apply`.
 Headless:
 
     blender scene.blend --background --python cloud_bridge.py -- \
@@ -36,15 +36,15 @@ DRIVER_FILES = {
     "climate": "climate_drivers.exr",
 }
 REQUIRED_DRIVERS = ("wind",)
-IMAGE_PREFIX = "PlanetGen "
-EQUIRECT_GROUP = "PlanetGen Equirect UV"
-SAMPLER_GROUP = "PlanetGen Driver Sampler"
-CLOUD_GROUP = "PlanetGen Billow Clouds"
-CLOUD_MATERIAL = "PlanetGen Billow Clouds"
+IMAGE_PREFIX = "GlobeSmith "
+EQUIRECT_GROUP = "GlobeSmith Equirect UV"
+SAMPLER_GROUP = "GlobeSmith Driver Sampler"
+CLOUD_GROUP = "GlobeSmith Billow Clouds"
+CLOUD_MATERIAL = "GlobeSmith Billow Clouds"
 # The live planet's own copies, so that it leaves imported clouds alone.
-LIVE_SAMPLER_GROUP = "PlanetGen Live Driver Sampler"
-LIVE_CLOUD_GROUP = "PlanetGen Live Billow Clouds"
-LIVE_MATERIAL = "PlanetGen Live Clouds"
+LIVE_SAMPLER_GROUP = "GlobeSmith Live Driver Sampler"
+LIVE_CLOUD_GROUP = "GlobeSmith Live Billow Clouds"
+LIVE_MATERIAL = "GlobeSmith Live Clouds"
 
 CLOUD_DEFAULTS = {
     # Contrast on the solver's optical depth: below Low is clear, above High is a
@@ -214,10 +214,10 @@ def _vmath(tree, operation, a=None, b=None, scale=None, location=(0, 0)):
 # ============ Sampling ============
 
 def build_equirect_group():
-    """Object-space position -> UV in planet-gen's equirectangular frame.
+    """Object-space position -> UV in globesmith's equirectangular frame.
 
     Blender is Z-up, the exported maps are Y-up: map (x, y, z) = Blender (x, z, -y).
-    Longitude 0 faces Blender -Y, matching planet-gen's equirect centre column,
+    Longitude 0 faces Blender -Y, matching globesmith's equirect centre column,
     so the maps and the exported surface line up on any sphere mesh.
     """
     group = _new_group(EQUIRECT_GROUP)
@@ -537,7 +537,7 @@ def build_cloud_material(group, name=CLOUD_MATERIAL):
     tree.nodes.clear()
     node = tree.nodes.new("ShaderNodeGroup")
     node.node_tree = group
-    node.label = "Clouds (Planet Gen, billow detail)"
+    node.label = "Clouds (GlobeSmith, billow detail)"
     node.location = (0, 0)
     output = tree.nodes.new("ShaderNodeOutputMaterial")
     output.location = (300, 0)
@@ -561,14 +561,14 @@ def live_material(density, drivers):
         group = build_cloud_group(sampler, scale, LIVE_CLOUD_GROUP)
         material = build_cloud_material(group, LIVE_MATERIAL)
         material.use_fake_user = True
-    elif material.get("planetgen_scale") != scale:
+    elif material.get("globesmith_scale") != scale:
         # Billows follow the size of the maps, unless the user chose their own.
         for node in material.node_tree.nodes:
             if node.type == "GROUP" and "Scale" in node.inputs:
                 socket = node.inputs["Scale"]
-                if math.isclose(socket.default_value, material.get("planetgen_scale", 0.0), rel_tol=1e-5):
+                if math.isclose(socket.default_value, material.get("globesmith_scale", 0.0), rel_tol=1e-5):
                     socket.default_value = scale
-    material["planetgen_scale"] = scale
+    material["globesmith_scale"] = scale
     return material
 
 
@@ -588,7 +588,7 @@ def apply(directory, obj=None):
 
 
 def apply_surface(directory, obj):
-    """Planet Gen albedo (and roughness when exported) on ``obj`` in the same
+    """GlobeSmith albedo (and roughness when exported) on ``obj`` in the same
     equirect frame as the cloud maps, so clouds sit over the right land."""
     def load(stem, colorspace):
         for ext in (".exr", ".png"):
@@ -603,7 +603,7 @@ def apply_surface(directory, obj):
     if albedo is None:
         raise FileNotFoundError("No albedo.png or albedo.exr in {}".format(directory))
     roughness = load("roughness", "Non-Color")
-    material = bpy.data.materials.get("PlanetGen Surface") or bpy.data.materials.new("PlanetGen Surface")
+    material = bpy.data.materials.get("GlobeSmith Surface") or bpy.data.materials.new("GlobeSmith Surface")
     material.use_nodes = True
     tree = material.node_tree
     tree.nodes.clear()
@@ -638,7 +638,7 @@ def _main(argv):
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--drivers", required=True, help="Planet Gen export directory")
+    parser.add_argument("--drivers", required=True, help="GlobeSmith export directory")
     parser.add_argument("--object", default="Clouds", help="Cloud shell object")
     parser.add_argument("--surface", help="Also put the export's albedo on this planet object")
     parser.add_argument("--save", help="Write the result to this .blend")

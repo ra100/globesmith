@@ -129,7 +129,7 @@ A ray-marched atmosphere shell naturally solves all four issues: it extends beyo
   - Modify: `src/app.rs`
 
   **Approach:**
-  - Add `show_atmosphere: bool` field to `PlanetGenApp` (default: `true`)
+  - Add `show_atmosphere: bool` field to `GlobeSmithApp` (default: `true`)
   - Set `atmosphere_density` to `self.derived.atmosphere_strength` when enabled, `0.0` when disabled
   - Add checkbox "Atmosphere" in the Visual Controls section (near the Relief slider)
   - Toggling triggers `needs_render = true`

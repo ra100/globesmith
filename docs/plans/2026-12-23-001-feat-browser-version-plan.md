@@ -3,7 +3,7 @@ title: Browser version on GitHub Pages
 type: feat
 status: active
 date: 2026-12-23
-origin: R in the PlanetGen project thread (2026-12-23): convert the app so it can be deployed as GitHub Pages and work fully in the browser; check WebGL, WebGPU, WebAssembly and other helpful technology
+origin: R in the GlobeSmith project thread (2026-12-23): convert the app so it can be deployed as GitHub Pages and work fully in the browser; check WebGL, WebGPU, WebAssembly and other helpful technology
 ---
 
 # Browser version on GitHub Pages

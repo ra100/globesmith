@@ -90,7 +90,7 @@ This pattern (f32 flags in uniform buffer) is already established and should be 
 
   **Files:**
   - Modify: `src/preview.rs` (PreviewUniforms struct)
-  - Modify: `src/app.rs` (add bool fields to PlanetGenApp, wire to uniforms)
+  - Modify: `src/app.rs` (add bool fields to GlobeSmithApp, wire to uniforms)
   - Modify: `src/shaders/preview_cubemap.wgsl` (add fields to Uniforms struct)
   - Modify: `src/bin/sweep.rs` (update PreviewUniforms construction)
   - Modify: `src/bin/erosion_compare.rs` (update PreviewUniforms construction)
@@ -99,7 +99,7 @@ This pattern (f32 flags in uniform buffer) is already established and should be 
   **Approach:**
   - Add to PreviewUniforms: `show_water: f32`, `show_ice: f32`, `show_biomes: f32`, `show_clouds: f32`, `show_atmosphere: f32`, `show_cities: f32`
   - Replace `_pad4: [f32; 3]` with the first 3 flags, then add 3 more flags + 1 padding f32 for alignment
-  - Add corresponding bool fields to PlanetGenApp with defaults matching R10 (all false except implicit elevation)
+  - Add corresponding bool fields to GlobeSmithApp with defaults matching R10 (all false except implicit elevation)
   - Absorb existing `show_atmosphere` bool into the new `show_atmosphere` layer flag (R8)
   - Wire in `build_uniforms()` using the `if bool { 1.0 } else { 0.0 }` pattern
   - Update WGSL Uniforms struct to match new layout

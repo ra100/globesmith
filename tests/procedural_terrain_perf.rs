@@ -1,11 +1,11 @@
-use planet_gen::export::LayerMaterializationCheckpoint;
-use planet_gen::perf_evidence::{
+use globesmith::export::LayerMaterializationCheckpoint;
+use globesmith::perf_evidence::{
     AcceptanceProfile, CanonicalReport, GateStatus, PRESET, PublishFailpoint, StageJournal,
     publish, publish_with_failpoint, sha256,
 };
 
 fn root(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("planet-gen-{name}-{}", std::process::id()))
+    std::env::temp_dir().join(format!("globesmith-{name}-{}", std::process::id()))
 }
 
 #[test]

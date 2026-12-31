@@ -3,7 +3,7 @@ title: "feat: Billow edge-erosion cloud bridge"
 type: feat
 status: completed
 date: 2026-10-13
-origin: "User request: implement the edge-erosion (billow) cloud detail validated on the Risa scene for the Planet Gen -> Blender path; drop or default-exclude unused cloud outputs"
+origin: "User request: implement the edge-erosion (billow) cloud detail validated on the Risa scene for the GlobeSmith -> Blender path; drop or default-exclude unused cloud outputs"
 ---
 
 # Billow edge-erosion cloud bridge
@@ -15,7 +15,7 @@ and edges.
 
 ## U1: Bridge
 
-- `cloud_bridge.py` builds `PlanetGen Billow Clouds`: `cloud_density.exr`
+- `cloud_bridge.py` builds `GlobeSmith Billow Clouds`: `cloud_density.exr`
   contrast-mapped to m, six inverted Worley F1 octaves + zero-mean FBM wisps on a
   zonally stretched, wind-warped domain, erosion
   `m * clamp((bn - lo)/(1 - lo)) / bn` with `bn = 1 - exp(-3m)`,

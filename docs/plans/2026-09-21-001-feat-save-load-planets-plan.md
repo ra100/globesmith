@@ -12,7 +12,7 @@ origin: "User request: ability to save and load a planet file containing all set
 
 New `src/planet_file.rs` (registered in `src/lib.rs`):
 
-- `FILE_FORMAT = "planet-gen"`, `FILE_VERSION = 1`.
+- `FILE_FORMAT = "globesmith"`, `FILE_VERSION = 1`.
 - `PlanetFile` — flat JSON envelope, 52 fields (v2): format/version + 6
   physics + 14 terrain/climate + 2 lighting + 10 layer toggles + 6
   clouds/weather + 8 surface extras + 5 viewport state (view_mode, rot,

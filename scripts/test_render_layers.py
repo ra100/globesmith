@@ -64,7 +64,7 @@ class Compose(unittest.TestCase):
         """`layers.compose`, which reads two settings that the add-on registers."""
         render = self.scene.render
         settings = types.SimpleNamespace(
-            planetgen_layers_dir=self.folder.name, planetgen_layers_sky=sky, render=render
+            globesmith_layers_dir=self.folder.name, globesmith_layers_sky=sky, render=render
         )
         scene = self.scene
 

@@ -26,7 +26,7 @@ Corrections to the handoff table:
 
 All other sub-gates (p95 ≥ 0.04, Neff ≥ 32, corridor ≤ 5%, support ≤ 5%, boundary shell ≤ 1%, B2/B1, determinism) pass on **all 8 seeds at both scales**.
 
-Field-structure analysis of the dumped response fields (`PLANET_GEN_U15_DUMP_TRAIL=1`, `target/u15-triage-2/analyze_trail.py`):
+Field-structure analysis of the dumped response fields (`GLOBESMITH_U15_DUMP_TRAIL=1`, `target/u15-triage-2/analyze_trail.py`):
 - Response = condensate only (finalize writes low/deep/high; vapor is not in the output).
 - **ws=1: B(meridional) ≥ L(alongwind) on every seed** — the plume is a fat blob, mass peaks ~0.20 rad downwind, 0% within the source radius; PCA axis of that blob is noise (59–69° on 4 seeds).
 - **ws=2: proper streaks** — L > B, centroid +0.37 rad downwind, axis 1.4–17.4° on 7/8.
@@ -114,7 +114,7 @@ The remaining complex (6 anvil failures + org count 2/8, FE-034–047 "no viable
 
 ## 6a. Tilt investigation (user directive "investigate now", 2026-09-05)
 
-Question: why do 7 cores on the 5 failing seeds have anvil PCA axes 21.6–49.5° off local downwind? Env-gated annulus diagnostic (`PLANET_GEN_U15_DUMP_TILT=1`, committed with this section; log `target/val-u15-tilt.log`) decomposed the captured zone into 0–1R / 1–2R / 2–3R rings and printed inter-core bearings.
+Question: why do 7 cores on the 5 failing seeds have anvil PCA axes 21.6–49.5° off local downwind? Env-gated annulus diagnostic (`GLOBESMITH_U15_DUMP_TILT=1`, committed with this section; log `target/val-u15-tilt.log`) decomposed the captured zone into 0–1R / 1–2R / 2–3R rings and printed inter-core bearings.
 
 Findings:
 1. **The tilt is born in the source region.** For every outlier core the |tilt| is largest in the inner annulus (1–2R; a0 is empty — the eligibility-masked component covers it) and decays outward: seed 101 core 2 −51.4°→−45.4°, seed 19 core 2 −32.8°→−32.0°, seed 997 core 3 −26.5°→−21.5°. Transport partially realigns the anvil with distance; it never fully recovers within 3R. This is not far-field contamination.
@@ -142,5 +142,5 @@ Honesty note: this complex has now required two measurement corrections (C-4 agg
 
 - Logs: `target/val-u15-triage-run1.log` (baseline), `-run2.log` (+dumps), `-pre-eddy-run.log`, `-bisect-a.log`, `-bisect-b.log`, `-lever1/2/3.log`, `-surgery.log`, `target/val-u15-final.log` (committed-tree confirmation), `target/val-u15-anvil-core.log` (P3 per-core diagnostic), `target/val-u15-percore.log` (per-core gate 3R, 7 failures), `target/val-u15-cap2r.log` (2R capture probe), `target/val-u15-tilt.log` (annulus tilt diagnostic), `target/val-u15-deflect.log` + `target/val-u15-c5-evidence.log` (dual-reference deflection diagnostic), `target/val-u15-c5.log` (C-5 environmental-steering gate: 1 failure, org 8/8).
 - Dumps + analysis: `target/u15-triage-*/u15tr_seed_*_ws{1,2}_response.png`, `target/u15-triage-2/analyze_trail.py` (cube-layout PNG → angular stats; mapping verified roundtrip err 0).
-- Instrumentation (committed): env-gated `PLANET_GEN_U15_DUMP_TRAIL=1` trail-response dump in `src/bin/sweep.rs`.
+- Instrumentation (committed): env-gated `GLOBESMITH_U15_DUMP_TRAIL=1` trail-response dump in `src/bin/sweep.rs`.
 - Working worktree: `target/u15-pre-eddy-wt` (`8837b21`) — remove once this triage closes.

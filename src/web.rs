@@ -19,7 +19,7 @@ pub fn wgpu_configuration() -> WgpuConfiguration {
             ..Default::default()
         },
         device_descriptor: Arc::new(|_adapter| wgpu::DeviceDescriptor {
-            label: Some("planet-gen web device"),
+            label: Some("globesmith web device"),
             required_limits: wgpu::Limits {
                 max_texture_dimension_2d: 8192,
                 ..wgpu::Limits::default()
@@ -34,7 +34,7 @@ pub fn wgpu_configuration() -> WgpuConfiguration {
     }
 }
 
-const RELEASES_URL: &str = "https://github.com/ra100/planet-gen/releases/latest";
+const RELEASES_URL: &str = "https://github.com/ra100/globesmith/releases/latest";
 
 /// Covers the page with `reason`. Used when the app cannot start and when it
 /// stopped for good, so the user never faces a frozen canvas without a cause.
@@ -60,7 +60,7 @@ pub fn show_failure(reason: &str) {
 pub fn install_panic_message() {
     std::panic::set_hook(Box::new(|panic| {
         show_failure(&format!(
-            "Planet Gen stopped working. Reload the page to continue. Details: {panic}"
+            "GlobeSmith stopped working. Reload the page to continue. Details: {panic}"
         ));
     }));
 }
@@ -96,7 +96,7 @@ pub fn finish_loading(document: &web_sys::Document, error: Option<String>) {
         }
         return;
     };
-    log::error!("Planet Gen failed to start: {error}");
+    log::error!("GlobeSmith failed to start: {error}");
     // `navigator.gpu` can exist without a usable adapter, so report what the
     // browser said as well.
     let webgpu = web_sys::window()
@@ -104,9 +104,9 @@ pub fn finish_loading(document: &web_sys::Document, error: Option<String>) {
         .and_then(Result::ok)
         .unwrap_or(false);
     let cause = if webgpu {
-        format!("Planet Gen could not get a WebGPU device from this browser ({error}).")
+        format!("GlobeSmith could not get a WebGPU device from this browser ({error}).")
     } else {
-        "Planet Gen needs WebGPU, which this browser does not offer.".to_owned()
+        "GlobeSmith needs WebGPU, which this browser does not offer.".to_owned()
     };
     show_failure(&format!(
         "{cause} Use a current Chrome or Edge, Safari 26 or newer, or Firefox on Windows or an \

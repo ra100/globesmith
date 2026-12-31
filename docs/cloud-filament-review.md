@@ -71,7 +71,7 @@ All three final fields are finite and in [0, 1]. Density and daylight
 preview/export captures differ by at most one channel byte. Disabling the old
 opacity-detail controls makes no change to density in any case.
 
-`cargo check --all-targets`, release builds of `planet-gen` and
+`cargo check --all-targets`, release builds of `globesmith` and
 `realism_capture`, and `git diff --check` completed successfully. The capture
 utility exercised the final WGSL on llvmpipe. The local Graft index was refreshed.
 
@@ -84,4 +84,4 @@ geometry at orbital camera distances. The utility's synthetic terrain and
 software GPU also limit what these captures establish about the full app on
 the user's hardware.
 
-Restart `target/release/planet-gen` and regenerate the weather to use this pass.
+Restart `target/release/globesmith` and regenerate the weather to use this pass.

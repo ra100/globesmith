@@ -70,7 +70,7 @@ The planet preview has terrain, biomes, ocean, ice, and atmosphere but no clouds
   - Replace `_pad1: f32` with `cloud_coverage: f32` in PreviewUniforms
   - Add `cloud_seed: f32`, `cloud_altitude: f32`, `_pad2: f32` (total: 144 bytes)
   - Add matching fields to WGSL Uniforms struct
-  - Add `cloud_coverage: f32` (default 0.5), `cloud_seed: u32` (default = params.seed + 1000) to PlanetGenApp
+  - Add `cloud_coverage: f32` (default 0.5), `cloud_seed: u32` (default = params.seed + 1000) to GlobeSmithApp
   - Add cloud_altitude = 0.008 (fixed, not exposed as slider yet)
   - Add "Clouds" section in UI: coverage slider (0.0–1.0) + seed DragValue with randomize button
   - Cloud coverage slider triggers `needs_render = true`

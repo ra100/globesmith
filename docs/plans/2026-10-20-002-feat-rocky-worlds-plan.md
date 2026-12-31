@@ -3,7 +3,7 @@ title: Rocky worlds (Moon-like and Mars-like planets)
 type: feat
 status: completed
 date: 2026-10-20
-origin: R in the PlanetGen project thread (2026-10-20): extend the range of planets beyond Earth, focus on Moon-like and Mars-like rocky worlds with thin or no atmosphere and past or current tectonics, keep Earth from deteriorating
+origin: R in the GlobeSmith project thread (2026-10-20): extend the range of planets beyond Earth, focus on Moon-like and Mars-like rocky worlds with thin or no atmosphere and past or current tectonics, keep Earth from deteriorating
 ---
 
 # Rocky worlds

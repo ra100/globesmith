@@ -5206,7 +5206,7 @@ mod tests {
     #[test]
     fn staged_weather_terrain_is_reproducible_and_bounded() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-export-weather-{}-{}",
+            "globesmith-export-weather-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -5240,7 +5240,7 @@ mod tests {
     #[test]
     fn clouds_exr_uses_the_declared_atomic_named_channel_schema() {
         let path = std::env::temp_dir().join(format!(
-            "planet-gen-cloud-schema-{}-{}.exr",
+            "globesmith-cloud-schema-{}-{}.exr",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -5296,7 +5296,7 @@ mod tests {
     #[test]
     fn cancelled_cloud_export_leaves_no_partial_or_legacy_png() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-cloud-atomic-{}-{}",
+            "globesmith-cloud-atomic-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -5334,7 +5334,7 @@ mod tests {
     #[test]
     fn rows_generated_in_order_match_the_worker_threads() {
         let root =
-            std::env::temp_dir().join(format!("planet-gen-row-order-{}", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-row-order-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let stage = ExportStage::create(
             &root,
@@ -5393,7 +5393,7 @@ mod tests {
         let defaults = ExportLayers::default();
         assert!(defaults.clouds && !defaults.cloud_reconstruction && !defaults.cloud_drivers);
         let root =
-            std::env::temp_dir().join(format!("planet-gen-cloud-maps-{}", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-cloud-maps-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let stage = ExportStage::create(
             &root,
@@ -5432,7 +5432,7 @@ mod tests {
     #[test]
     fn cloud_textures_preserve_density_and_height_in_float_channels() {
         let root =
-            std::env::temp_dir().join(format!("planet-gen-cloud-pair-{}", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-cloud-pair-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let stage = ExportStage::create(
             &root,
@@ -5506,7 +5506,7 @@ mod tests {
     #[test]
     fn zero_cloud_stage_writes_bit_zero_six_channel_exr_deterministically() {
         let root =
-            std::env::temp_dir().join(format!("planet-gen-cloud-zero-{}", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-cloud-zero-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let stage = ExportStage::create(
@@ -5559,7 +5559,7 @@ mod tests {
     #[test]
     fn written_cloud_exr_preserves_cardinals_latitude_polarity_and_seam_continuity() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-cloud-orientation-{}",
+            "globesmith-cloud-orientation-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
@@ -5750,7 +5750,7 @@ mod tests {
         weather_pipeline.generate(gpu, snapshot, terrain, &dynamics, &weather);
 
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-u5-cloud-validation-{}-{}",
+            "globesmith-u5-cloud-validation-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -6073,7 +6073,7 @@ mod tests {
             sample_cubemap_height(&terrain, direction) < snapshot.ocean_level
         });
         let root =
-            std::env::temp_dir().join(format!("planet-gen-cloud-footprint-{}", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-cloud-footprint-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("create output directory");
         let coordinator =
             TileCoordinator::try_new(snapshot.resolution, snapshot.resolution).expect("tiles");
@@ -6598,7 +6598,7 @@ mod tests {
 
     fn assert_staged_png_matches_monolithic(layer: QuantizedLayer) {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-staged-png-{}-{}",
+            "globesmith-staged-png-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -6681,8 +6681,8 @@ mod tests {
         drop(stage);
         assert!(std::fs::read_dir(&root).unwrap().all(|entry| {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-            !name.starts_with(".planet-gen-stage-")
-                && !name.starts_with(".planet-gen-equirect-stage-")
+            !name.starts_with(".globesmith-stage-")
+                && !name.starts_with(".globesmith-equirect-stage-")
         }));
         let _ = std::fs::remove_dir_all(root);
     }
@@ -6690,7 +6690,7 @@ mod tests {
     #[test]
     fn staged_png_cancellation_keeps_atomic_output_unpublished() {
         let root =
-            std::env::temp_dir().join(format!("planet-gen-staged-cancel-{}", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-staged-cancel-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (stage, _) = normalized_staged_fixture(&root, 8, 1);
         let path = root.join("cancelled.png");
@@ -6725,7 +6725,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".planet-gen-equirect-stage-")
+                .starts_with(".globesmith-equirect-stage-")
         }));
         let _ = std::fs::remove_dir_all(root);
     }
@@ -6733,7 +6733,7 @@ mod tests {
     #[test]
     fn failed_intermediate_finish_never_emits_a_completion_checkpoint() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-staged-finish-failure-{}",
+            "globesmith-staged-finish-failure-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
@@ -6784,7 +6784,7 @@ mod tests {
     #[test]
     fn parallel_materialization_matches_sequential_sampling_order() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-parallel-equirect-parity-{}-{}",
+            "globesmith-parallel-equirect-parity-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -6836,7 +6836,7 @@ mod tests {
     #[test]
     fn parallel_materialization_is_byte_exact_across_runs() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-parallel-equirect-determinism-{}-{}",
+            "globesmith-parallel-equirect-determinism-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -6886,7 +6886,7 @@ mod tests {
     #[test]
     fn parallel_materialization_cancellation_preserves_ordered_progress_and_cleanup() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-parallel-equirect-cancel-{}-{}",
+            "globesmith-parallel-equirect-cancel-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -6929,7 +6929,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".planet-gen-equirect-stage-")
+                .starts_with(".globesmith-equirect-stage-")
         }));
         drop(stage);
         let _ = std::fs::remove_dir_all(root);
@@ -6938,7 +6938,7 @@ mod tests {
     #[test]
     fn midflight_cancellation_merges_worker_cache_peaks_before_terminal_checkpoint() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-parallel-equirect-midflight-cancel-{}-{}",
+            "globesmith-parallel-equirect-midflight-cancel-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -7062,7 +7062,7 @@ mod tests {
     #[test]
     fn sixteen_k_direct_png_path_matches_staged_pixels_and_cancels_atomically() {
         let root =
-            std::env::temp_dir().join(format!("planet-gen-direct-png-{}", std::process::id()));
+            std::env::temp_dir().join(format!("globesmith-direct-png-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         for layer in [
             QuantizedLayer::Albedo,
@@ -7120,7 +7120,7 @@ mod tests {
     #[test]
     fn sixteen_k_exr_supports_a_full_output_scanline() {
         let path = std::env::temp_dir().join(format!(
-            "planet-gen-16k-scanline-{}.exr",
+            "globesmith-16k-scanline-{}.exr",
             std::process::id()
         ));
         let width = 16384 * 2;
@@ -7180,7 +7180,7 @@ mod tests {
     #[test]
     fn staged_height_and_normal_exr_match_current_full_export_and_cleanup() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-staged-exr-{}-{}",
+            "globesmith-staged-exr-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -7267,8 +7267,8 @@ mod tests {
         }));
         assert!(std::fs::read_dir(&root).unwrap().all(|entry| {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-            !name.starts_with(".planet-gen-stage-")
-                && !name.starts_with(".planet-gen-equirect-stage-")
+            !name.starts_with(".globesmith-stage-")
+                && !name.starts_with(".globesmith-equirect-stage-")
         }));
         let _ = std::fs::remove_dir_all(root);
     }
@@ -7276,7 +7276,7 @@ mod tests {
     #[test]
     fn direct_exr_cancellation_cleans_the_atomic_partial_without_an_intermediate() {
         let root = std::env::temp_dir().join(format!(
-            "planet-gen-direct-exr-cancel-{}-{}",
+            "globesmith-direct-exr-cancel-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -7307,7 +7307,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".planet-gen-equirect-stage-")
+                .starts_with(".globesmith-equirect-stage-")
         }));
         drop(stage);
         let _ = std::fs::remove_dir_all(root);
@@ -8082,7 +8082,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     #[test]
     fn test_export_small_resolution() {
         let gpu = GpuContext::new().expect("GPU init failed");
-        let tmp_dir = std::env::temp_dir().join("planet_gen_test_export");
+        let tmp_dir = std::env::temp_dir().join("globesmith_test_export");
         let _ = std::fs::remove_dir_all(&tmp_dir);
 
         let params = PlanetParams::default();
@@ -8186,7 +8186,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     #[test]
     fn test_cancel_stops_export() {
         let gpu = GpuContext::new().expect("GPU init failed");
-        let tmp_dir = std::env::temp_dir().join("planet_gen_test_cancel");
+        let tmp_dir = std::env::temp_dir().join("globesmith_test_cancel");
         let _ = std::fs::remove_dir_all(&tmp_dir);
 
         let params = PlanetParams::default();
@@ -8237,7 +8237,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         use std::time::Instant;
 
         let gpu = GpuContext::new().expect("GPU init failed");
-        let tmp_dir = std::env::temp_dir().join("planet_gen_bench");
+        let tmp_dir = std::env::temp_dir().join("globesmith_bench");
         let _ = std::fs::remove_dir_all(&tmp_dir);
 
         let params = PlanetParams::default();

@@ -12,8 +12,10 @@ use crate::planet::PlanetParams;
 use crate::star::{self, Star};
 use serde::{Deserialize, Serialize};
 
-/// Magic string identifying a planet-gen file.
-pub const FILE_FORMAT: &str = "planet-gen";
+/// Magic string identifying a globesmith file.
+pub const FILE_FORMAT: &str = "globesmith";
+/// The same, in files saved while the app was called Planet Gen (up to 0.8).
+const FORMER_FILE_FORMAT: &str = "planet-gen";
 /// Current file format version. v2 added viewport state (view_mode, rot,
 /// zoom, pan); v1 files load with the factory view defaults. v3 replaced the
 /// star's colour by its temperature and size.
@@ -163,7 +165,7 @@ pub struct PlanetFile {
 }
 
 impl Default for PlanetFile {
-    /// Factory defaults mirroring `PlanetGenApp::new()` — the meaning of a
+    /// Factory defaults mirroring `GlobeSmithApp::new()` — the meaning of a
     /// field missing from an older file. Adding a field to `PlanetFile`
     /// forces a deliberate entry here (no silent zero-defaults).
     fn default() -> Self {
@@ -277,9 +279,12 @@ pub fn checked_load(json: &str) -> Result<PlanetFile, String> {
     let mut file: PlanetFile =
         serde_json::from_str(json).map_err(|e| format!("invalid JSON: {e}"))?;
 
+    if file.format == FORMER_FILE_FORMAT {
+        file.format = FILE_FORMAT.to_owned();
+    }
     if file.format != FILE_FORMAT {
         return Err(format!(
-            "not a planet-gen file (format {:?}, expected {:?})",
+            "not a globesmith file (format {:?}, expected {:?})",
             file.format, FILE_FORMAT
         ));
     }
@@ -560,7 +565,7 @@ mod tests {
     fn an_old_star_colour_becomes_a_star_that_gives_the_same_light() {
         let load = |json: &str| checked_load(json).expect("loads");
         let file = load(
-            r#"{"format":"planet-gen","version":2,"star_distance_au":1.15,"star_color_temp":0.85}"#,
+            r#"{"format":"globesmith","version":2,"star_distance_au":1.15,"star_color_temp":0.85}"#,
         );
         assert!(file.star_temperature_k < 4500.0 && file.star_distance_au < 0.5);
         let light = crate::scene::planet_params(&file).sunlike_distance_au();
@@ -569,7 +574,7 @@ mod tests {
         let json = serde_json::to_string(&file).expect("serializes");
         assert_eq!(load(&json), file);
         let sun = load(
-            r#"{"format":"planet-gen","version":2,"star_distance_au":1.52,"star_color_temp":0.5}"#,
+            r#"{"format":"globesmith","version":2,"star_distance_au":1.52,"star_color_temp":0.5}"#,
         );
         assert_eq!((sun.star_distance_au, sun.star_radius), (1.52, None));
         assert_eq!(sun.star_temperature_k, star::SUN_TEMPERATURE_K);
@@ -586,7 +591,7 @@ mod tests {
     #[test]
     fn planets_saved_with_the_former_hydraulic_erosion_still_load() {
         let json = r#"{
-            "format": "planet-gen",
+            "format": "globesmith",
             "version": 3,
             "seed": 7,
             "erosion_iterations": 40,
@@ -598,7 +603,7 @@ mod tests {
     #[test]
     fn missing_fields_get_factory_defaults() {
         let json = r#"{
-            "format": "planet-gen",
+            "format": "globesmith",
             "version": 1,
             "star_distance_au": 2.7
         }"#;
@@ -662,7 +667,7 @@ mod tests {
     #[test]
     fn unknown_fields_ignored() {
         let json = r#"{
-            "format": "planet-gen",
+            "format": "globesmith",
             "version": 1,
             "future_field": 1
         }"#;
@@ -670,15 +675,21 @@ mod tests {
     }
 
     #[test]
+    fn files_from_before_the_new_name_load() {
+        let file = checked_load(r#"{"format":"planet-gen","version":3,"seed":7}"#).unwrap();
+        assert_eq!((file.format.as_str(), file.seed), (FILE_FORMAT, 7));
+    }
+
+    #[test]
     fn wrong_format_rejected() {
         let json = r#"{ "format": "something-else", "version": 1 }"#;
         let err = checked_load(json).unwrap_err();
-        assert!(err.contains("not a planet-gen file"), "{err}");
+        assert!(err.contains("not a globesmith file"), "{err}");
     }
 
     #[test]
     fn zero_version_rejected() {
-        let json = r#"{ "format": "planet-gen", "version": 0 }"#;
+        let json = r#"{ "format": "globesmith", "version": 0 }"#;
         let err = checked_load(json).unwrap_err();
         assert!(err.contains("unsupported version"), "{err}");
     }
@@ -688,9 +699,9 @@ mod tests {
         // Overflowing exponents must be rejected: serde_json refuses values
         // outside f64 at parse time, and the finite scan in checked_load is
         // the defense-in-depth backstop for anything that still saturates.
-        let json_999 = r#"{ "format": "planet-gen", "version": 1, "mass_earth": 1e999 }"#;
+        let json_999 = r#"{ "format": "globesmith", "version": 1, "mass_earth": 1e999 }"#;
         assert!(checked_load(json_999).is_err());
-        let json_39 = r#"{ "format": "planet-gen", "version": 1, "mass_earth": 1e39 }"#;
+        let json_39 = r#"{ "format": "globesmith", "version": 1, "mass_earth": 1e39 }"#;
         assert!(checked_load(json_39).is_err());
     }
 
@@ -706,7 +717,7 @@ mod tests {
     #[test]
     fn out_of_range_physics_rejected() {
         let json = r#"{
-            "format": "planet-gen",
+            "format": "globesmith",
             "version": 1,
             "mass_earth": 5000.0,
             "rotation_period_h": -1.0
@@ -784,11 +795,11 @@ mod tests {
         let json = serde_json::to_string(&file).expect("serializes");
         assert_eq!(checked_load(&json), Ok(file));
         // Gases left out are not in the air.
-        let partial = checked_load(r#"{"format":"planet-gen","version":2,"gases":{"co2":1.0}}"#);
+        let partial = checked_load(r#"{"format":"globesmith","version":2,"gases":{"co2":1.0}}"#);
         let gases = partial.expect("loads").gases.expect("chosen");
         assert_eq!((gases.co2, gases.n2), (1.0, 0.0));
         for shares in [r#"{}"#, r#"{"n2":-1.0,"o2":2.0}"#, r#"{"n2":1e999}"#] {
-            let json = format!(r#"{{"format":"planet-gen","version":2,"gases":{shares}}}"#);
+            let json = format!(r#"{{"format":"globesmith","version":2,"gases":{shares}}}"#);
             assert!(checked_load(&json).is_err(), "{shares}");
         }
     }

@@ -3,7 +3,7 @@ title: Giant planets, icy worlds and rings
 type: feat
 status: completed
 date: 2026-10-28
-origin: R in the PlanetGen project thread (2026-10-28): implement the missing planet types (gas giants, cold gas giants, icy planets) and fix the rings, starting from the field's experts
+origin: R in the GlobeSmith project thread (2026-10-28): implement the missing planet types (gas giants, cold gas giants, icy planets) and fix the rings, starting from the field's experts
 ---
 
 # Giant planets, icy worlds and rings

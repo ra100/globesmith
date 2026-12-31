@@ -12,14 +12,14 @@ import time
 
 import bpy
 
-GROUP = "Planet Gen Layers"
+GROUP = "GlobeSmith Layers"
 NAMES = ("stars", "sun", "air", "depth", "planet")
-CHANNEL_GROUP = "Planet Gen Layer Channel"
+CHANNEL_GROUP = "GlobeSmith Layer Channel"
 SKIES = (
     ("WORLD", "World", "The sky of this scene's world, such as Star Sky or a nebula"),
     ("APP", "App", "The stars that the app drew"),
 )
-IMAGE_PREFIX = "PlanetGen Layer "
+IMAGE_PREFIX = "GlobeSmith Layer "
 # The app only draws while its window is shown.
 PATIENCE_SECONDS = 5.0
 
@@ -53,7 +53,7 @@ def status():
 
 def folder_of(scene):
     """Where the pictures go. Raises ValueError with a reason to show."""
-    path = scene.planetgen_layers_dir
+    path = scene.globesmith_layers_dir
     if path.startswith("//") and not bpy.data.filepath:
         raise ValueError("Save this file first, or choose another folder")
     if not path:
@@ -314,7 +314,7 @@ def compose(scene):
     node = next((n for n in tree.nodes if n.bl_idname == "CompositorNodeGroup" and n.name == GROUP), None)
     # A node loses its links together with the former group.
     following = [link.to_socket for link in node.outputs[0].links] if node and node.outputs else []
-    group = _group(folder, scene.planetgen_layers_sky)
+    group = _group(folder, scene.globesmith_layers_sky)
     scene.render.film_transparent = True
     for layer in scene.view_layers:
         layer.use_pass_z = layer.use_pass_environment = True
@@ -328,7 +328,7 @@ def compose(scene):
         tree.links.new(node.outputs[0], end)
     tree.links.new(render.outputs["Image"], node.inputs["Image"])
     tree.links.new(render.outputs["Depth"], node.inputs["Depth"])
-    if scene.planetgen_layers_sky == "WORLD":
+    if scene.globesmith_layers_sky == "WORLD":
         # "Env" before Blender 5.
         sky = render.outputs.get("Environment") or render.outputs["Env"]
         tree.links.new(sky, node.inputs["Sky"])

@@ -98,7 +98,7 @@ Consequences:
    matched-temperature land cells must show forest/cloudier > desert/drier.
 6. **Perf:** queue p95 gates are environmental on this box (410+ ms generation
    floor vs 32.9 ms baseline, bit-identical code); use
-   `PLANET_GEN_IGNORE_PERF_GATES=1` for the run and report perf separately —
+   `GLOBESMITH_IGNORE_PERF_GATES=1` for the run and report perf separately —
    correctness failures must still be zero new.
 
 ## Tasks
@@ -126,7 +126,7 @@ Consequences:
   clean rerun was fully green.
 - **Gates: zero new failures.** Total = 15 parked U15 (identical seed/fixture
   set as before) + 2 environmental perf gates ignored via
-  `PLANET_GEN_IGNORE_PERF_GATES=1` (c50c7b8). DS-046 A metrics identical to
+  `GLOBESMITH_IGNORE_PERF_GATES=1` (c50c7b8). DS-046 A metrics identical to
   baseline at reported precision: A1a coast_corr 0.038/0.056/0.040 vs
   T_COAST 0.068; A1b land_cloud(warm) 17.5/30.8/37.0% ≥ targets; A1c 33.9% ≤
   35%; A2/A3 unchanged → **no threshold re-specification was needed**.

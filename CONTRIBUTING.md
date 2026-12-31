@@ -1,14 +1,14 @@
-# Contributing to Planet Gen
+# Contributing to GlobeSmith
 
 Thanks for your interest! Bug reports, planet screenshots, ideas, and pull requests are all welcome.
 
 ## Reporting a bug
 
-Open an [issue](https://github.com/ra100/planet-gen/issues/new/choose) and include:
+Open an [issue](https://github.com/ra100/globesmith/issues/new/choose) and include:
 
-- Your OS, GPU, and Planet Gen version (shown in the window title, or `planet-gen --version`).
+- Your OS, GPU, and GlobeSmith version (shown in the window title, or `globesmith --version`).
 - What you did and what happened. A saved planet file (SAVE AS…) makes most problems reproducible.
-- For startup or GPU problems, the terminal output of `RUST_LOG=info planet-gen`.
+- For startup or GPU problems, the terminal output of `RUST_LOG=info globesmith`.
 
 ## Building
 
@@ -21,7 +21,7 @@ CI runs these on Linux, macOS, and Windows; run them locally first:
 ```
 cargo fmt -- --check
 cargo clippy --all-targets -- -D warnings
-cargo clippy --target wasm32-unknown-unknown --lib --bin planet-gen -- -D warnings
+cargo clippy --target wasm32-unknown-unknown --lib --bin globesmith -- -D warnings
 cargo test --lib -- --skip gpu --skip preview --skip export
 ```
 

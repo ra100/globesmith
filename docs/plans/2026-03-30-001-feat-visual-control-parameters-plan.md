@@ -3,7 +3,7 @@ title: "feat: Add visual control parameters for continents, ice, and water"
 type: feat
 status: completed
 date: 2026-03-30
-origin: docs/brainstorms/2026-03-29-planet-gen-requirements.md
+origin: docs/brainstorms/2026-03-29-globesmith-requirements.md
 ---
 
 # Add Visual Control Parameters
@@ -51,7 +51,7 @@ These are common VFX scenarios: Earth-like with large continents, frozen ocean w
 **Dependencies:** None
 
 **Files:**
-- Modify: `src/app.rs` — add `continental_scale: f32` field to `PlanetGenApp`, add slider, pass to uniforms
+- Modify: `src/app.rs` — add `continental_scale: f32` field to `GlobeSmithApp`, add slider, pass to uniforms
 - Modify: `src/preview.rs` — add `continental_scale: f32` to `PreviewUniforms`
 - Modify: `src/shaders/preview.wgsl` — add `continental_scale` to Uniforms struct, multiply continental noise frequencies by it
 
@@ -166,6 +166,6 @@ These are common VFX scenarios: Earth-like with large continents, frozen ocean w
 
 ## Sources & References
 
-- **Origin document:** [docs/brainstorms/2026-03-29-planet-gen-requirements.md](docs/brainstorms/2026-03-29-planet-gen-requirements.md)
+- **Origin document:** [docs/brainstorms/2026-03-29-globesmith-requirements.md](docs/brainstorms/2026-03-29-globesmith-requirements.md)
 - Research section 7.3: Continental placement frequency ≈ 2-4
 - Seawater freezing point: -1.8°C to -2°C
