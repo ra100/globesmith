@@ -6,6 +6,7 @@ with Blender 5.3 or newer, or with Python and the `bpy` module. CI has no Blende
 so run it by hand after changing `blender_addon/live_view.py`.
 """
 
+import math
 import os
 import sys
 import tempfile
@@ -15,6 +16,7 @@ import unittest
 import bpy
 import gpu
 import numpy as np
+from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +27,7 @@ SIZE = (64, 32)
 MIDDLE = (SIZE[1] // 2, SIZE[0] // 2)
 
 
-def lens(distance, is_parallel=False, shift=0.0):
+def lens(distance, is_parallel=False, shift=0.0, size=SIZE):
     """Looks down on the origin from `distance`."""
     camera = bpy.data.cameras.new("Camera")
     camera.clip_end = max(100.0, 100.0 * distance)
@@ -35,10 +37,10 @@ def lens(distance, is_parallel=False, shift=0.0):
         camera.ortho_scale = 8.0
     looking = bpy.data.objects.new("Camera", camera)
     projection = looking.calc_matrix_camera(
-        bpy.context.evaluated_depsgraph_get(), x=SIZE[0], y=SIZE[1], scale_x=1.0, scale_y=1.0
+        bpy.context.evaluated_depsgraph_get(), x=size[0], y=size[1], scale_x=1.0, scale_y=1.0
     )
     turn = Matrix.Translation((0.0, 0.0, distance)).inverted()
-    return live_view.Lens(projection, turn, is_parallel, SIZE)
+    return live_view.Lens(projection, turn, is_parallel, size)
 
 
 def filled(color):
@@ -126,6 +128,56 @@ class LiveView(unittest.TestCase):
             picture = np.array(frame.read_color(0, 0, *SIZE, 4, 0, "FLOAT").to_list())
         # The top row comes first, as in the app.
         np.testing.assert_allclose(picture[0, 0], (0.25 + 0.25 / 64, 0.5 + 0.25 / 32, 0.25, 0.5), atol=1e-5)
+
+
+class Rim(unittest.TestCase):
+    def test_the_engines_planet_does_not_show_around_the_edge(self):
+        """A dark planet over a white one, whose edge the engine has spread a little."""
+        side = 256
+        view = lens(4.0, size=(side, side))
+        rows, columns = np.mgrid[0:side, 0:side]
+        rays = [(2.0 * (axis + 0.5) / side - 1.0) * view.half[0] for axis in (columns, rows)]
+        # How far a ray stays from the middle of the planet, and what a pixel is there.
+        flat = np.hypot(*rays)
+        height = 4.0 * flat / np.sqrt(1.0 + flat**2)
+        pixel = np.abs(np.diff(height[side // 2])).max()
+        covered = np.clip((1.0 - height) / pixel + 0.5, 0.0, 1.0).astype(np.float32)
+        body = np.stack([covered * 0.05] * 3 + [covered], axis=-1)
+        body = gpu.types.GPUTexture(
+            (side, side), format="RGBA32F", data=gpu.types.Buffer("FLOAT", body.size, body.ravel())
+        )
+        pictures = [body, filled((1.0, 1.0, 1.0, 0.0)), filled((0.0, 0.0, 0.0, 0.0))]
+        points, faces = [], []
+        for ring in range(181):
+            for segment in range(361):
+                tilt, turn = math.radians(ring), math.radians(segment)
+                spread = 1.0 + 0.75 * pixel
+                points.append([spread * v for v in (math.sin(tilt) * math.cos(turn), math.sin(tilt) * math.sin(turn), math.cos(tilt))])
+                if ring < 180 and segment < 360:
+                    first = ring * 361 + segment
+                    faces += [(first, first + 1, first + 361), (first + 1, first + 362, first + 361)]
+        shader = gpu.shader.from_builtin("UNIFORM_COLOR")
+        sphere = batch_for_shader(shader, "TRIS", {"pos": points}, indices=faces)
+        target = gpu.types.GPUOffScreen(side, side, format="RGBA32F")
+        with target.bind():
+            frame = gpu.state.active_framebuffer_get()
+            frame.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0)
+            gpu.state.depth_test_set("LESS")
+            gpu.state.depth_mask_set(True)
+            with gpu.matrix.push_pop(), gpu.matrix.push_pop_projection():
+                gpu.matrix.load_projection_matrix(view.projection)
+                gpu.matrix.load_matrix(view.turn)
+                shader.bind()
+                shader.uniform_float("color", (1.0, 1.0, 1.0, 1.0))
+                sphere.draw(shader)
+            live_view.Composite().draw(pictures, view, Matrix(), 1.02)
+            drawn = np.array(frame.read_color(0, 0, side, side, 4, 0, "FLOAT").to_list())[..., 0]
+        # White shows nowhere, and the edge has no steps: pixels as far out are alike.
+        self.assertLess(drawn.max(), 0.3)
+        for start in np.arange(-3.0, 3.0, 0.1):
+            ring = drawn[np.abs((height - 1.0) / pixel - start) < 0.05]
+            if len(ring) > 8:
+                self.assertLess(ring.std(), 0.04, start)
 
 
 class Detail(unittest.TestCase):
