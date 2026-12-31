@@ -41,6 +41,6 @@ Close views, in the second pull request:
 | When | On a thread of its own, for the view's full size, all tiles of a view at once | Maps take many times as long; a view sharpens as a whole, not in squares |
 | Coarser clouds | Levels 1 to 4 side by side in one more texture (`cloud_column_levels_apart.wgsl`) | Blender's Python cannot write mip levels |
 | Smooth edges | Four rays per pixel at rest, one more with every redraw | A slow GPU does not hold up Blender for long |
-| Rim | The ground is drawn two pixels larger, and as deep there as a little further in | The engine spreads the edge of its own planet over a pixel more, which showed as a light line around JUPITER in Material Preview |
+| Rim | The ground is drawn two pixels larger, which fades out into the air, and as deep there as a little further in | The engine spreads the edge of its own planet over a pixel more, which showed as a light line around JUPITER in Material Preview |
 
 Not done: colors that follow the scene's view transform. The planet looks as in the app instead.
