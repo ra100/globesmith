@@ -7,6 +7,8 @@ behaviour).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-31
+
 ### Changed
 
 - **Planet Gen is now called GlobeSmith.** Planet files and planet links made before
@@ -17,12 +19,6 @@ behaviour).
   objects have new names. Linux: `install.sh` replaces the old install. Windows and
   macOS: delete the old app yourself.
 
-### Fixed
-
-- The albedo export's parameter block carries its padding again: the lush-moisture
-  value added to it left the uniform buffer at 148 bytes, and a uniform must be a
-  whole number of 16-byte blocks — WebGL backends refused the export outright.
-
 ### Added
 
 - Blender 5.3 and newer draw the live planet in their viewports with the app's own
@@ -32,6 +28,12 @@ behaviour).
   panel turns it off. **Update the app and the add-on together.**
 - Close up, that view gets the app's fine terrain and soft cloud shadows, and smooth
   edges once it rests.
+- Terraforming turntables: choose a planet file under Morph Air Toward, and the planet's
+  air, seas, ice and clouds change into that planet's during the turn, while the ground
+  stays. Every frame gets its climate from the physics. A turn can have 360 frames now,
+  15 seconds at 24 fps.
+- Planet files with a `climate_moisture` above 1 get deeper greens and forests that climb
+  higher, for terraformed worlds.
 
 ## [0.8.0] - 2026-12-27
 
