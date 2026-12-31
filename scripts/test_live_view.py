@@ -131,8 +131,11 @@ class LiveView(unittest.TestCase):
 
 
 class Rim(unittest.TestCase):
-    def test_the_engines_planet_does_not_show_around_the_edge(self):
-        """A dark planet over a white one, whose edge the engine has spread a little."""
+    @staticmethod
+    def drawn(haze, engine):
+        """A dark planet over one of brightness `engine`, whose edge is spread a little.
+        `haze` is the brightness of the air just outside, which fades over 40 pixels.
+        Also returns how many pixels outside of the edge each place is."""
         side = 256
         view = lens(4.0, size=(side, side))
         rows, columns = np.mgrid[0:side, 0:side]
@@ -142,7 +145,8 @@ class Rim(unittest.TestCase):
         height = 4.0 * flat / np.sqrt(1.0 + flat**2)
         pixel = np.abs(np.diff(height[side // 2])).max()
         covered = np.clip((1.0 - height) / pixel + 0.5, 0.0, 1.0).astype(np.float32)
-        body = np.stack([covered * 0.05] * 3 + [covered], axis=-1)
+        glow = haze * np.clip(1.0 - (height - 1.0) / (40.0 * pixel), 0.0, 1.0) * (1.0 - covered)
+        body = np.stack([covered * 0.05 + glow] * 3 + [covered], axis=-1).astype(np.float32)
         body = gpu.types.GPUTexture(
             (side, side), format="RGBA32F", data=gpu.types.Buffer("FLOAT", body.size, body.ravel())
         )
@@ -168,16 +172,29 @@ class Rim(unittest.TestCase):
                 gpu.matrix.load_projection_matrix(view.projection)
                 gpu.matrix.load_matrix(view.turn)
                 shader.bind()
-                shader.uniform_float("color", (1.0, 1.0, 1.0, 1.0))
+                shader.uniform_float("color", (engine, engine, engine, 1.0))
                 sphere.draw(shader)
             live_view.Composite().draw(pictures, view, Matrix(), 1.02)
             drawn = np.array(frame.read_color(0, 0, side, side, 4, 0, "FLOAT").to_list())[..., 0]
+        return drawn, (height - 1.0) / pixel
+
+    def test_the_engines_planet_does_not_show_around_the_edge(self):
+        drawn, outside = self.drawn(haze=0.0, engine=1.0)
         # White shows nowhere, and the edge has no steps: pixels as far out are alike.
         self.assertLess(drawn.max(), 0.3)
         for start in np.arange(-3.0, 3.0, 0.1):
-            ring = drawn[np.abs((height - 1.0) / pixel - start) < 0.05]
+            ring = drawn[np.abs(outside - start) < 0.05]
             if len(ring) > 8:
                 self.assertLess(ring.std(), 0.04, start)
+
+    def test_the_air_outside_the_edge_has_no_step(self):
+        drawn, outside = self.drawn(haze=0.3, engine=0.0)
+        row = len(drawn) // 2
+        steps = np.abs(np.diff(drawn[row]))[outside[row, 1:] > 3.0]
+        # Towards the edge, over the pixels just outside of it.
+        steps = steps[: len(steps) // 2][-12:]
+        self.assertGreater(steps.min(), 0.001)
+        self.assertLess((steps[1:] / steps[:-1]).max(), 1.5)
 
 
 class Detail(unittest.TestCase):

@@ -64,13 +64,14 @@ void main() {
     vec3 off = start + toward * nearest - middle;
     // The engine spreads the edge of its own planet over a pixel more than the ground
     // covers, so the ground is drawn a little larger. With less, its own soft edge lets
-    // that of the engine through.
+    // that of the engine through. Further out this fades, or the air would show a step.
     float height = length(off);
     vec2 outward = vec2(dFdx(height), dFdy(height));
     float pixel = length(outward);
     vec2 at = place;
-    if (pixel > 0.0 && abs(height - 1.0 - pixel) < 3.5 * pixel) {
-        vec2 inward = -2.0 * outward / pixel;
+    if (pixel > 0.0 && height - 1.0 > -2.5 * pixel && height - 1.0 < 8.0 * pixel) {
+        float shift = 2.0 - 2.0 * smoothstep(1.5, 8.0, (height - 1.0) / pixel);
+        vec2 inward = -shift * outward / pixel;
         at += inward.x * dFdx(place) + inward.y * dFdy(place);
     }
     vec4 color = texture(body, at) * share;
