@@ -101,7 +101,7 @@ pub fn load_approved_terrain(
 
 ## Application Source Lifecycle
 
-`PlanetGenApp::new(cc: &eframe::CreationContext<'_>, source: TerrainSource)` stores the source, with `main` passing it exactly as `Box::new(move |cc| Ok(Box::new(PlanetGenApp::new(cc, source)?)))` to `eframe::run_native`. Keep owned procedural `weather_terrain: Option<TectonicTerrain>` and erosion state. Imported source retains one `Arc<TectonicTerrain>`; preview/wind/weather/clouds borrow it through deref, without changing their signatures. `dispatch_weather` explicitly selects the imported Arc borrow or the owned procedural terrain. `erosion_pipeline: Option<ErosionPipeline>` is `Some` only for Procedural and `None` for Imported; guard every use. Imported mode never constructs/calls erosion, clones `faces`, rereads the artifact, or creates a second terrain identity. `regenerate_terrain` may be called, but its imported match only reinstalls/reuses the Arc and recomputes downstream state; it never enters plate/procedural generation.
+`GlobeSmithApp::new(cc: &eframe::CreationContext<'_>, source: TerrainSource)` stores the source, with `main` passing it exactly as `Box::new(move |cc| Ok(Box::new(GlobeSmithApp::new(cc, source)?)))` to `eframe::run_native`. Keep owned procedural `weather_terrain: Option<TectonicTerrain>` and erosion state. Imported source retains one `Arc<TectonicTerrain>`; preview/wind/weather/clouds borrow it through deref, without changing their signatures. `dispatch_weather` explicitly selects the imported Arc borrow or the owned procedural terrain. `erosion_pipeline: Option<ErosionPipeline>` is `Some` only for Procedural and `None` for Imported; guard every use. Imported mode never constructs/calls erosion, clones `faces`, rereads the artifact, or creates a second terrain identity. `regenerate_terrain` may be called, but its imported match only reinstalls/reuses the Arc and recomputes downstream state; it never enters plate/procedural generation.
 
 Use the existing egui `add_enabled_ui(false, ...)` (or equivalent existing pattern) to group-disable all provenance-defining imported-inapplicable controls: Planet Parameters `Distance (AU)`, `Mass (M⊕)`, `[Fe/H]`, `Tilt (°)`, `Day (hours)`, random seed, `Seed:`; Visual Overrides `Continent Scale`, `Continents`, `Size Variety`, `Water Loss`, `Erosion`; Advanced Tweaks `Plates`, `Mountain Height`, `Range Width`, `Shape Warp`, `Detail`, Surface Age override. Only `Season` plus weather, cloud, render, and camera controls remain active. Season reuses the Arc and recomputes downstream state only; weather controls regenerate weather; render/camera controls rerender.
 
@@ -129,7 +129,7 @@ Add pure `export_refusal(&TerrainSource) -> Option<&'static str>` and call it fi
   **Approach:** Use a small local parser for exactly the three documented forms. Test parser behavior through a pure helper accepting `IntoIterator<Item = OsString>` so invalid paths/arguments do not open a GPU window. Help exits 0; no arguments produce procedural selection; duplicates, unknowns, positional values, omitted values, and partial pairs are usage errors; failed import returns 2 before logger/GPU/eframe.
 
   ```bash
-  rtk cargo test --bin planet-gen cli
+  rtk cargo test --bin globesmith cli
   ```
 
   Expected: all invalid forms are deterministic exit-2 candidates; import has no procedural fallback.
@@ -139,7 +139,7 @@ Add pure `export_refusal(&TerrainSource) -> Option<&'static str>` and call it fi
   **Requirements:** one shared terrain identity for preview/wind/weather/clouds; no imported erosion/reload/vector clone.  
   **Files:** `src/app.rs`  
   **Dependencies:** U1, U2  
-  **Approach:** Change construction to `PlanetGenApp::new(cc: &eframe::CreationContext<'_>, source: TerrainSource)` and use the frozen `run_native` closure handoff. Preserve owned procedural `weather_terrain` and use the imported Arc by deref in preview/wind/weather/cloud paths without signature changes. Make erosion optional and guarded; imported regeneration only reuses the Arc and recomputes downstream state. Group-disable every listed provenance-defining control; only season plus weather/cloud/render/camera controls remain active. Keep source selection observable through CPU-only helpers; do not create a GPU window or model fixture.
+  **Approach:** Change construction to `GlobeSmithApp::new(cc: &eframe::CreationContext<'_>, source: TerrainSource)` and use the frozen `run_native` closure handoff. Preserve owned procedural `weather_terrain` and use the imported Arc by deref in preview/wind/weather/cloud paths without signature changes. Make erosion optional and guarded; imported regeneration only reuses the Arc and recomputes downstream state. Group-disable every listed provenance-defining control; only season plus weather/cloud/render/camera controls remain active. Keep source selection observable through CPU-only helpers; do not create a GPU window or model fixture.
 
   ```bash
   rtk cargo test --lib app
@@ -175,7 +175,7 @@ U1–U4 may be marked complete after their CPU-only tests and standard checks pa
 ```bash
 rtk cargo fmt --check
 rtk cargo test --lib terrain_artifact
-rtk cargo test --bin planet-gen cli
+rtk cargo test --bin globesmith cli
 rtk cargo test --lib app
 rtk cargo test --lib
 rtk cargo clippy --all-targets -- -D warnings

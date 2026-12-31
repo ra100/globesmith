@@ -1,6 +1,6 @@
 # 8K export with erosion — verification, 7 October 2026
 
-The rebuilt app is `target/release/planet-gen`. A complete RTX 4090 export with
+The rebuilt app is `target/release/globesmith`. A complete RTX 4090 export with
 25 erosion iterations and every layer enabled passed in 233.17 seconds.
 All eight outputs have 16,384 × 8,192 pixels (the application's 8K setting).
 The output is in `target/8k-erosion-validation/seed42-1480948/`.

@@ -17,7 +17,7 @@ above.
 - `rust-best-practices` loads whenever Claude Code writes or changes Rust here.
   `rust-review` reviews code or a diff, and `rust-port` ports code from other
   languages.
-- Planet Gen is an application, not a library, so the skill's application
+- GlobeSmith is an application, not a library, so the skill's application
   rules apply: simple concrete types, no speculative generality.
 - The machine-checkable subset of the rules lives in `Cargo.toml` `[lints]` and
   `.clippy.toml`, enforced by CI's `cargo clippy --all-targets -- -D warnings`.

@@ -1,4 +1,4 @@
-//! UI layer for Planet Gen: theme tokens + the control grammar.
+//! UI layer for GlobeSmith: theme tokens + the control grammar.
 //!
 //! Design lineage (see `docs/plans/2026-09-05-001-feat-ui-redesign-instrument-panel-plan.md`):
 //! Braun functionalism x observatory readouts. Cool tinted neutrals, one
@@ -7,7 +7,7 @@
 //!
 //! ## How to add a parameter (extensibility contract)
 //!
-//! 1. Add the field + default to `PlanetGenApp` (`src/app.rs`).
+//! 1. Add the field + default to `GlobeSmithApp` (`src/app.rs`).
 //! 2. Map it in `build_uniforms()` if the shader consumes it.
 //! 3. Render one row in the owning tab function, e.g.:
 //!    ```ignore

@@ -75,9 +75,9 @@ remain visible.
 
 ## Build and review
 
-Release builds of `planet-gen` and `realism_capture`, and `cargo check
+Release builds of `globesmith` and `realism_capture`, and `cargo check
 --all-targets`, completed. GPU captures use llvmpipe. For all three controls,
 density and daylight PNGs agree with the interactive preview within one byte
 per color channel. `git diff --check` passed. Automated tests were not run.
-Restart `target/release/planet-gen` and regenerate the clouds to use the updated
+Restart `target/release/globesmith` and regenerate the clouds to use the updated
 embedded shaders.

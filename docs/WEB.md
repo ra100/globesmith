@@ -1,6 +1,6 @@
 # Browser version
 
-The desktop app also builds as a static web page: the same Rust code compiled to WebAssembly, with all GPU work running through WebGPU. [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) builds it for every pull request and publishes `main` to <https://ra100.github.io/planet-gen/>.
+The desktop app also builds as a static web page: the same Rust code compiled to WebAssembly, with all GPU work running through WebGPU. [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) builds it for every pull request and publishes `main` to <https://ra100.github.io/globesmith/>.
 
 Publishing needs one repository setting, once: **Settings > Pages > Build and deployment > Source: GitHub Actions**.
 
@@ -62,4 +62,4 @@ GPU readbacks are `async` everywhere, because a browser page cannot block. The d
 - `src/storage.rs` — export files: disk and mmap on the desktop, memory on the web
 - `src/exr_memory.rs`, `src/zip_store.rs` — EXR and ZIP writers for the web
 
-`cargo clippy --target wasm32-unknown-unknown --lib --bin planet-gen` checks the browser code without building the page.
+`cargo clippy --target wasm32-unknown-unknown --lib --bin globesmith` checks the browser code without building the page.

@@ -1,4 +1,4 @@
-# Planet Gen — Full Codebase Audit
+# GlobeSmith — Full Codebase Audit
 
 **Date:** 2026-04-03
 **Scope:** Entire codebase vs plans, brainstorms, research docs

@@ -111,7 +111,7 @@ fn main() {
             "OpenEXR development files not found. Install OpenEXR with pkg-config support, or set OPENEXR_INCLUDE_DIR and OPENEXR_LIB_DIR."
         );
     }
-    build.compile("planet_gen_openexr");
+    build.compile("globesmith_openexr");
     if pkg_config_found {
         pkg_config::Config::new()
             .probe("OpenEXR")

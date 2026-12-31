@@ -265,7 +265,7 @@ For procedural generation of different rotation rates `Omega` (relative to Earth
 - At Omega < 0.125 (day > 8 Earth days): only 1-2 cells; superrotation possible
 - At Omega > 2 (day < 12h): 5+ cells; narrow pressure bands; weaker individual cells
 
-### Implementation Notes for Planet-Gen
+### Implementation Notes for GlobeSmith
 
 1. **Cloud density map:** Highest at ITCZ (follows thermal equator); clear at horse latitudes; moderate/variable at polar front. Modulate by distance from coast and mountain rain shadows.
 

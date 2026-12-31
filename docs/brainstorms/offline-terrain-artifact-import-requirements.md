@@ -7,7 +7,7 @@
 
 ## Problem Frame
 
-Planet Gen may accept a previously evaluated canonical terrain artifact only when a strict, local approval record binds that artifact to the Phase 5.24 evidence. The import path is not an inference, projection, conversion, or evaluation path. It must fail closed: an incomplete, unapproved, altered, or unsupported artifact cannot start the application in imported mode.
+GlobeSmith may accept a previously evaluated canonical terrain artifact only when a strict, local approval record binds that artifact to the Phase 5.24 evidence. The import path is not an inference, projection, conversion, or evaluation path. It must fail closed: an incomplete, unapproved, altered, or unsupported artifact cannot start the application in imported mode.
 
 No candidate artifact or approval record exists in this repository. Therefore the product remains procedural by default and real activation remains blocked.
 
@@ -30,9 +30,9 @@ No candidate artifact or approval record exists in this repository. Therefore th
 The complete grammar is:
 
 ```text
-planet-gen
-planet-gen --terrain-artifact DIR --terrain-approval FILE
-planet-gen --help
+globesmith
+globesmith --terrain-artifact DIR --terrain-approval FILE
+globesmith --help
 ```
 
 `std::env::args_os()` is required so paths remain `OsString` values until filesystem use. `--help` writes usage and exits 0 without logger, GPU, or eframe initialization. No arguments select unchanged procedural mode. Import mode requires exactly one `--terrain-artifact DIR` and one `--terrain-approval FILE`, in either order.
@@ -107,13 +107,13 @@ The canonical units are normalized height against the approved control range and
 
 ## Lifecycle and Export Safety
 
-`PlanetGenApp::new(cc: &eframe::CreationContext<'_>, source: TerrainSource)` stores the source. `main` hands it off exactly as `Box::new(move |cc| Ok(Box::new(PlanetGenApp::new(cc, source)?)))` in `eframe::run_native`. Procedural mode retains the existing owned `weather_terrain: Option<TectonicTerrain>` and erosion state. Imported `TerrainSource` retains exactly one `Arc<TectonicTerrain>`; preview, wind, weather, and clouds borrow it through deref without signature changes. `dispatch_weather` explicitly selects the imported Arc borrow or owned procedural terrain.
+`GlobeSmithApp::new(cc: &eframe::CreationContext<'_>, source: TerrainSource)` stores the source. `main` hands it off exactly as `Box::new(move |cc| Ok(Box::new(GlobeSmithApp::new(cc, source)?)))` in `eframe::run_native`. Procedural mode retains the existing owned `weather_terrain: Option<TectonicTerrain>` and erosion state. Imported `TerrainSource` retains exactly one `Arc<TectonicTerrain>`; preview, wind, weather, and clouds borrow it through deref without signature changes. `dispatch_weather` explicitly selects the imported Arc borrow or owned procedural terrain.
 
 `erosion_pipeline: Option<ErosionPipeline>` is `Some` only for `TerrainSource::Procedural` and `None` for `TerrainSource::Imported`; every use is guarded. Imported mode never constructs or calls erosion, clones face vectors, or reloads artifact files. `regenerate_terrain` may run, but its imported match only reinstalls/reuses that Arc and never enters plate or procedural generation.
 
 The existing egui `add_enabled_ui(false, ...)` (or equivalent existing pattern) groups and disables all provenance-defining inputs in imported mode: Planet Parameters `Distance (AU)`, `Mass (M⊕)`, `[Fe/H]`, `Tilt (°)`, `Day (hours)`, random seed, and `Seed:`; Visual Overrides `Continent Scale`, `Continents`, `Size Variety`, `Water Loss`, and `Erosion`; Advanced Tweaks `Plates`, `Mountain Height`, `Range Width`, `Shape Warp`, `Detail`, and Surface Age override. Only `Season` plus weather, cloud, render, and camera controls remain active. Season reuses the same Arc and recomputes downstream state only; weather controls regenerate weather; render/camera controls rerender.
 
-No-argument execution remains the current procedural lifecycle. A pure CPU-testable `export_refusal(&TerrainSource) -> Option<&'static str>` helper is called first by `PlanetGenApp::start_export`; imported mode sets that clear status and returns before creating an export config, output directory, handle, or worker thread. Procedural export remains unchanged. `src/export.rs` is untouched.
+No-argument execution remains the current procedural lifecycle. A pure CPU-testable `export_refusal(&TerrainSource) -> Option<&'static str>` helper is called first by `GlobeSmithApp::start_export`; imported mode sets that clear status and returns before creating an export config, output directory, handle, or worker thread. Procedural export remains unchanged. `src/export.rs` is untouched.
 
 ## Evidence File
 

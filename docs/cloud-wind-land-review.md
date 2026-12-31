@@ -107,7 +107,7 @@ approximations. Fine cloud turrets remain below the weather grid's resolution;
 broad interiors can still look smooth. This is a visual improvement to the
 reduced model, not a claim that it reproduces orbital photographs.
 
-Release builds of `planet-gen` and `realism_capture`, and `cargo check
+Release builds of `globesmith` and `realism_capture`, and `cargo check
 --all-targets`, completed. Formal automated tests were not run. Restart
-`target/release/planet-gen` and regenerate the clouds to load the new shaders.
+`target/release/globesmith` and regenerate the clouds to load the new shaders.
 `git diff --check` passed and the graft cache was refreshed.

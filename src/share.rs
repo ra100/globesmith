@@ -10,7 +10,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Map, Value};
 
 /// The published browser version.
-pub const BROWSER_URL: &str = "https://ra100.github.io/planet-gen/";
+pub const BROWSER_URL: &str = "https://ra100.github.io/globesmith/";
 
 const KEY: &str = "planet=";
 

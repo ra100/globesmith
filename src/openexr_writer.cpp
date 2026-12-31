@@ -12,20 +12,20 @@
 
 using namespace OPENEXR_IMF_NAMESPACE;
 
-struct PlanetGenExrWriter {
+struct GlobeSmithExrWriter {
     std::unique_ptr<OutputFile> file;
     int width;
     int height;
 };
 
-thread_local std::string planet_gen_exr_error;
-static void set_error(const char* message) { planet_gen_exr_error = message; }
+thread_local std::string globesmith_exr_error;
+static void set_error(const char* message) { globesmith_exr_error = message; }
 
-extern "C" const char* planet_gen_exr_last_error() {
-    return planet_gen_exr_error.c_str();
+extern "C" const char* globesmith_exr_last_error() {
+    return globesmith_exr_error.c_str();
 }
 
-extern "C" PlanetGenExrWriter* planet_gen_exr_open(
+extern "C" GlobeSmithExrWriter* globesmith_exr_open(
     const char* path, int width, int height, const char* const* channels, int channel_count
 ) {
     if (path == nullptr || width <= 0 || height <= 0 || channels == nullptr || channel_count <= 0) {
@@ -43,15 +43,15 @@ extern "C" PlanetGenExrWriter* planet_gen_exr_open(
             }
             header.channels().insert(channels[index], Channel(FLOAT));
         }
-        return new PlanetGenExrWriter { std::make_unique<OutputFile>(path, header), width, height };
+        return new GlobeSmithExrWriter { std::make_unique<OutputFile>(path, header), width, height };
     } catch (const std::exception& error) {
-        planet_gen_exr_error = error.what();
+        globesmith_exr_error = error.what();
         return nullptr;
     }
 }
 
-extern "C" int planet_gen_exr_write_scanline(
-    PlanetGenExrWriter* writer, int y, const float* pixels, const char* const* channels, int channel_count
+extern "C" int globesmith_exr_write_scanline(
+    GlobeSmithExrWriter* writer, int y, const float* pixels, const char* const* channels, int channel_count
 ) {
     if (writer == nullptr || pixels == nullptr || channels == nullptr || channel_count <= 0
         || y != writer->file->currentScanLine() || y < 0 || y >= writer->height) {
@@ -73,11 +73,11 @@ extern "C" int planet_gen_exr_write_scanline(
         writer->file->writePixels(1);
         return 1;
     } catch (const std::exception& error) {
-        planet_gen_exr_error = error.what();
+        globesmith_exr_error = error.what();
         return 0;
     }
 }
 
-extern "C" void planet_gen_exr_close(PlanetGenExrWriter* writer) {
+extern "C" void globesmith_exr_close(GlobeSmithExrWriter* writer) {
     delete writer;
 }

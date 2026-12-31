@@ -281,7 +281,7 @@ Full pipeline = noise + erosion + normal map + texturing + AO. Times are per cub
 - **Extended version:** TXA (Textured ANT) addon adds texture resolution controls
 - **Planet use:** Can generate on sphere primitives for planet-like objects; multiple noise types and fractal options available
 
-Other Blender planet tools: b3dplanetgen (open-source addon), Procedural Planet Generator by jumpingpuzzle (26 pre-designed node groups, commercial), Planet and Space Objects Generator by Hlavka (open-source), and various free procedural planet shader collections on ArtStation.
+Other Blender planet tools: b3dglobesmith (open-source addon), Procedural Planet Generator by jumpingpuzzle (26 pre-designed node groups, commercial), Planet and Space Objects Generator by Hlavka (open-source), and various free procedural planet shader collections on ArtStation.
 
 ---
 

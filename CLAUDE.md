@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Planet Gen is a GPU-accelerated procedural planet generator built with Rust + wgpu. It produces physically plausible planets with biomes, atmospheres, oceans, terrain, and shallow volumetric clouds from user-controlled parameters, with bounded tiled export up to 8K.
+GlobeSmith is a GPU-accelerated procedural planet generator built with Rust + wgpu. It produces physically plausible planets with biomes, atmospheres, oceans, terrain, and shallow volumetric clouds from user-controlled parameters, with bounded tiled export up to 8K.
 
 ## Tech Stack
 

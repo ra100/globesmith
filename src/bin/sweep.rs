@@ -2,14 +2,14 @@
 //! Usage: cargo run --features validation --bin sweep [--output-dir <dir>] [--size <pixels>]
 
 use bytemuck::Zeroable;
-use planet_gen::gpu::GpuContext;
-use planet_gen::planet::{DerivedProperties, PlanetParams};
-use planet_gen::plates::{PlateGenParams, generate_plates};
-use planet_gen::preview::{PreviewRenderer, PreviewUniforms};
-use planet_gen::terrain_compute::{
+use globesmith::gpu::GpuContext;
+use globesmith::planet::{DerivedProperties, PlanetParams};
+use globesmith::plates::{PlateGenParams, generate_plates};
+use globesmith::preview::{PreviewRenderer, PreviewUniforms};
+use globesmith::terrain_compute::{
     DynamicsTextures, TectonicTerrain, TerrainComputePipeline, WindField, WindFieldPipeline,
 };
-use planet_gen::weather::{
+use globesmith::weather::{
     WEATHER_DIAGNOSTIC_NO_SOURCE, WeatherFieldPipeline, WeatherSnapshot, WeatherTextures,
 };
 use std::path::Path;
@@ -565,7 +565,7 @@ fn save_u14_total_density_view(
     println!("  {name}");
 }
 
-// ponytail: env-gated U15 triage diagnostics (PLANET_GEN_U15_DUMP_TRAIL=1).
+// ponytail: env-gated U15 triage diagnostics (GLOBESMITH_U15_DUMP_TRAIL=1).
 // Dumps the shear-plume counterfactual response as a scalar cube view so the
 // plume morphology can be inspected without touching gate behavior.
 fn save_u15_trail_scalar_view(output_dir: &str, label: &str, resolution: u32, values: &[f32]) {
@@ -1291,7 +1291,7 @@ fn u3_mass_report(case: &str, label: &str, mass: &[f32], resolution: u32) -> Str
                 for (channel, value) in values.into_iter().enumerate() {
                     global[channel].push((value, weight));
                 }
-                let position = planet_gen::cube_sphere::cube_to_sphere(
+                let position = globesmith::cube_sphere::cube_to_sphere(
                     face,
                     x as f32 / (resolution - 1) as f32,
                     y as f32 / (resolution - 1) as f32,
@@ -1370,7 +1370,7 @@ fn u3_cube_texel(
     let (face, x, y) = if (0..width as isize).contains(&x) && (0..width as isize).contains(&y) {
         (face, x as usize, y as usize)
     } else {
-        let direction = planet_gen::cube_sphere::cube_to_sphere(
+        let direction = globesmith::cube_sphere::cube_to_sphere(
             face as u32,
             (x as f32 + 0.5) / width as f32,
             (y as f32 + 0.5) / width as f32,
@@ -2029,7 +2029,7 @@ fn cube_edge_pairs(resolution: u32) -> Vec<(CubeEdge, CubeEdge, bool)> {
         .collect();
     let point = |edge: CubeEdge, index| {
         let (_, x, y) = cube_edge_point(edge, index, last);
-        planet_gen::cube_sphere::cube_to_sphere(
+        globesmith::cube_sphere::cube_to_sphere(
             edge.face as u32,
             x as f32 / last as f32,
             y as f32 / last as f32,
@@ -2353,7 +2353,7 @@ fn polar_metrics(mass: &[f32], resolution: u32, axial_tilt_rad: f32, north: bool
     for face in 0..6 {
         for y in 0..resolution {
             for x in 0..resolution {
-                let position = planet_gen::cube_sphere::cube_to_sphere(
+                let position = globesmith::cube_sphere::cube_to_sphere(
                     face,
                     x as f32 / (resolution - 1) as f32,
                     y as f32 / (resolution - 1) as f32,
@@ -2678,7 +2678,7 @@ fn u14_orographic_masks(resolution: u32) -> U14OrographicMasks {
             .flat_map(|face| {
                 (0..resolution).flat_map(move |y| {
                     (0..resolution).map(move |x| {
-                        let pos = planet_gen::cube_sphere::cube_to_sphere(
+                        let pos = globesmith::cube_sphere::cube_to_sphere(
                             face,
                             x as f32 / (resolution - 1) as f32,
                             y as f32 / (resolution - 1) as f32,
@@ -2729,7 +2729,7 @@ fn u14_coast_terrain_localization_ratio(
     let mut surrounding_samples = 0usize;
     for y in 1..resolution - 1 {
         for x in 1..resolution - 1 {
-            let position = planet_gen::cube_sphere::cube_to_sphere(
+            let position = globesmith::cube_sphere::cube_to_sphere(
                 0,
                 x as f32 / (resolution - 1) as f32,
                 y as f32 / (resolution - 1) as f32,
@@ -2760,7 +2760,7 @@ fn u14_mixed_coast_land_support(values: &[f32], resolution: u32) -> (f32, f32) {
     for face in 0..6 {
         for y in 0..resolution {
             for x in 0..resolution {
-                let position = planet_gen::cube_sphere::cube_to_sphere(
+                let position = globesmith::cube_sphere::cube_to_sphere(
                     face,
                     x as f32 / (resolution - 1) as f32,
                     y as f32 / (resolution - 1) as f32,
@@ -2828,7 +2828,7 @@ fn u14_flat_terrain(resolution: u32, height: impl Fn([f32; 3]) -> f32) -> Tecton
         faces: std::array::from_fn(|face| {
             (0..resolution * resolution)
                 .map(|index| {
-                    planet_gen::cube_sphere::cube_to_sphere(
+                    globesmith::cube_sphere::cube_to_sphere(
                         face as u32,
                         (index % resolution) as f32 / (resolution - 1) as f32,
                         (index / resolution) as f32 / (resolution - 1) as f32,
@@ -3960,7 +3960,7 @@ fn u15_pixel_position(pixel: usize, resolution: u32) -> [f32; 3] {
     let local = pixel % face_pixels;
     let x = local % resolution as usize;
     let y = local / resolution as usize;
-    planet_gen::cube_sphere::cube_to_sphere(
+    globesmith::cube_sphere::cube_to_sphere(
         face as u32,
         x as f32 / (resolution - 1) as f32,
         y as f32 / (resolution - 1) as f32,
@@ -4012,7 +4012,7 @@ fn u15_pixel_neighbors(pixel: usize, resolution: u32) -> [usize; 4] {
                     coordinate as f32 / (resolution - 1) as f32
                 }
             };
-            let position = planet_gen::cube_sphere::cube_to_sphere(face as u32, uv(x), uv(y));
+            let position = globesmith::cube_sphere::cube_to_sphere(face as u32, uv(x), uv(y));
             u15_sphere_to_pixel(position, resolution)
         }
     };
@@ -4513,7 +4513,7 @@ fn u15_mask_deep_mass(mass: &[f32], resolution: u32, seed: u32) -> Option<f32> {
     for face in 0..6 {
         for y in 0..resolution {
             for x in 0..resolution {
-                let pos = planet_gen::cube_sphere::cube_to_sphere(
+                let pos = globesmith::cube_sphere::cube_to_sphere(
                     face,
                     x as f32 / (resolution - 1) as f32,
                     y as f32 / (resolution - 1) as f32,
@@ -5427,7 +5427,7 @@ fn u15_compliant_anvil_metrics(
     }
 }
 
-// TEMP tilt investigation diagnostic (PLANET_GEN_U15_DUMP_TILT=1): per-core PCA
+// TEMP tilt investigation diagnostic (GLOBESMITH_U15_DUMP_TILT=1): per-core PCA
 // angle vs downwind decomposed by capture annulus, plus inter-core bearings.
 fn u15_anvil_tilt_diagnostics(
     seed: u32,
@@ -5915,7 +5915,7 @@ fn run_u15_field_validation(
         let trail_response: [Vec<f32>; 2] = std::array::from_fn(|index| {
             u15_trail_response(&trail_source[index], &trail_control[index])
         });
-        if std::env::var_os("PLANET_GEN_U15_DUMP_TRAIL").is_some() {
+        if std::env::var_os("GLOBESMITH_U15_DUMP_TRAIL").is_some() {
             save_u15_trail_scalar_view(
                 output_dir,
                 &format!("u15tr_seed_{seed}_ws1_response"),
@@ -6078,7 +6078,7 @@ fn run_u15_field_validation(
         let condensate_change = (total_eight - total_zero).abs() / total_zero.max(f32::EPSILON);
         let anvil =
             u15_compliant_anvil_metrics(seed, &count_response[2], &count_components[2], resolution);
-        if std::env::var_os("PLANET_GEN_U15_DUMP_TILT").is_some() {
+        if std::env::var_os("GLOBESMITH_U15_DUMP_TILT").is_some() {
             u15_anvil_tilt_diagnostics(seed, &count_response[2], &count_components[2], resolution);
         }
         let anvil_pass = anvil.missing_components.is_empty()
@@ -7409,7 +7409,7 @@ fn run_ds046_a_metrics(
             scene.ocean_level,
             scene.tilt_rad,
             0.5,
-            planet_gen::terrain_compute::earth_relative_rotation_rate(
+            globesmith::terrain_compute::earth_relative_rotation_rate(
                 scene.derived.rotation_rate_rad_s,
             ),
             scene.derived.base_temperature_c,
@@ -7427,7 +7427,7 @@ fn run_ds046_a_metrics(
                 if (0..res_i as isize).contains(&x) && (0..res_i as isize).contains(&y) {
                     (face, x, y)
                 } else {
-                    let direction = planet_gen::cube_sphere::cube_to_sphere(
+                    let direction = globesmith::cube_sphere::cube_to_sphere(
                         face as u32,
                         (x as f32 + 0.5) / res_i as f32,
                         (y as f32 + 0.5) / res_i as f32,
@@ -7448,7 +7448,7 @@ fn run_ds046_a_metrics(
             while y < res_i as isize - margin {
                 let mut x = margin;
                 while x < res_i as isize - margin {
-                    let direction = planet_gen::cube_sphere::cube_to_sphere(
+                    let direction = globesmith::cube_sphere::cube_to_sphere(
                         face as u32,
                         x as f32 / (res_i - 1) as f32,
                         y as f32 / (res_i - 1) as f32,
@@ -7626,7 +7626,7 @@ fn run_weather_validation_with_pipeline(
     let wind_pipeline = WindFieldPipeline::new(gpu).expect("Rgba16Float dynamics unsupported");
     let mut gate_failures = Vec::new();
     // Perf (queue p95) failures are collected separately so
-    // PLANET_GEN_IGNORE_PERF_GATES=1 can downgrade them to reported-only
+    // GLOBESMITH_IGNORE_PERF_GATES=1 can downgrade them to reported-only
     // (documented environmental flakiness); correctness gates stay fatal.
     let mut perf_gate_failures = Vec::new();
     gate_failures.extend(run_u14_field_validation(
@@ -8357,7 +8357,7 @@ fn run_weather_validation_with_pipeline(
     let render_stats = compute_runtime_stats(render_samples_ms);
     let u3_cloud_render_stats = compute_runtime_stats(u3_cloud_render_samples_ms);
     // Queue p95 checks are performance, not correctness: they go to
-    // perf_gate_failures so PLANET_GEN_IGNORE_PERF_GATES=1 can skip them
+    // perf_gate_failures so GLOBESMITH_IGNORE_PERF_GATES=1 can skip them
     // (see the ignore handling before the status report below).
     if generation_stats.p95_ms > WEATHER_GENERATION_QUEUE_STALL_P95_MS {
         perf_gate_failures.push(format!(
@@ -8399,18 +8399,18 @@ fn run_weather_validation_with_pipeline(
         u3_cloud_render_stats.mean_ms,
     );
 
-    // Opt-in perf-gate ignore: PLANET_GEN_IGNORE_PERF_GATES=1 downgrades
+    // Opt-in perf-gate ignore: GLOBESMITH_IGNORE_PERF_GATES=1 downgrades
     // queue p95 failures to reported-only. Intended for known environmental
     // slowdowns (measured 410-545 ms generation floor vs 32.9 ms baseline on
     // the same box with bit-identical code); perf remains fatal by default.
     // Correctness gates (including parked U15) are never ignored.
-    let ignore_perf_gates = std::env::var("PLANET_GEN_IGNORE_PERF_GATES").as_deref() == Ok("1");
+    let ignore_perf_gates = std::env::var("GLOBESMITH_IGNORE_PERF_GATES").as_deref() == Ok("1");
     if ignore_perf_gates {
         if perf_gate_failures.is_empty() {
             println!("  Perf gates (queue p95): no failures recorded.");
         } else {
             println!(
-                "  Perf gate failures ({}): ignored via PLANET_GEN_IGNORE_PERF_GATES=1",
+                "  Perf gate failures ({}): ignored via GLOBESMITH_IGNORE_PERF_GATES=1",
                 perf_gate_failures.len()
             );
             for failure in &perf_gate_failures {
@@ -8429,7 +8429,7 @@ fn run_weather_validation_with_pipeline(
         println!("  Automated eight-seed topology, morphology, and storm-control gates passed.");
         if ignore_perf_gates {
             println!(
-                "  The 512px automated gates and wind reversal passed; queue p95 gates were ignored via PLANET_GEN_IGNORE_PERF_GATES=1."
+                "  The 512px automated gates and wind reversal passed; queue p95 gates were ignored via GLOBESMITH_IGNORE_PERF_GATES=1."
             );
         } else {
             println!("  The 512px automated gates, wind reversal, and queue p95 gates passed.");
@@ -9058,7 +9058,7 @@ mod tests {
         for face in 0..6 {
             for y in 0..resolution {
                 for x in 0..resolution {
-                    let position = planet_gen::cube_sphere::cube_to_sphere(
+                    let position = globesmith::cube_sphere::cube_to_sphere(
                         face,
                         x as f32 / (resolution - 1) as f32,
                         y as f32 / (resolution - 1) as f32,
@@ -9262,7 +9262,7 @@ mod tests {
         let resolution = 32;
         for face in 0..6 {
             for (u, v) in [(0.25, 0.25), (0.5, 0.5), (0.75, 0.75)] {
-                let direction = planet_gen::cube_sphere::cube_to_sphere(face, u, v);
+                let direction = globesmith::cube_sphere::cube_to_sphere(face, u, v);
                 let (actual_face, x, y) = u3_cube_coordinates(direction, resolution);
                 assert_eq!(actual_face, face as usize, "face={face} uv=({u},{v})");
                 assert!((x - (u * resolution as f32 - 0.5)).abs() < 1.0e-4);
@@ -9278,7 +9278,7 @@ mod tests {
         for y in 0..resolution as usize {
             values[(4 * 16 + y * 4 + 3) * 4] = 1.0;
         }
-        let direction = planet_gen::cube_sphere::cube_to_sphere(0, 0.0625, 0.5);
+        let direction = globesmith::cube_sphere::cube_to_sphere(0, 0.0625, 0.5);
         let sample = u3_linear_cube_sample(&values, resolution, direction, 0);
         assert!((sample - 0.25).abs() < 1.0e-6, "sample={sample}");
     }
@@ -9370,7 +9370,7 @@ mod tests {
         for face in 0..6 {
             for y in 0..resolution {
                 for x in 0..resolution {
-                    let position = planet_gen::cube_sphere::cube_to_sphere(
+                    let position = globesmith::cube_sphere::cube_to_sphere(
                         face,
                         x as f32 / (resolution - 1) as f32,
                         y as f32 / (resolution - 1) as f32,
@@ -10001,11 +10001,11 @@ mod tests {
         cube_edge_point, u14_flat_terrain,
     };
     #[cfg(feature = "validation")]
-    use planet_gen::gpu::GpuContext;
+    use globesmith::gpu::GpuContext;
     #[cfg(feature = "validation")]
-    use planet_gen::terrain_compute::WindFieldPipeline;
+    use globesmith::terrain_compute::WindFieldPipeline;
     #[cfg(feature = "validation")]
-    use planet_gen::weather::{TracerValidationTrace, WEATHER_DIAGNOSTIC_NO_SINK};
+    use globesmith::weather::{TracerValidationTrace, WEATHER_DIAGNOSTIC_NO_SINK};
 
     #[cfg(feature = "validation")]
     fn u15_tracer_run(

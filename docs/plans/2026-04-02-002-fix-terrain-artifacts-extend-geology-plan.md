@@ -67,7 +67,7 @@ The existing pipeline in `plates.wgsl` already implements Voronoi plate assignme
 
 - Past solution: plates define tectonic features (where mountains form); independent noise defines geography (coastlines, bays). Use plate type as elevation *bias*, not deterministic mask. (source: `docs/solutions/architecture/tectonic-terrain-architecture-2026-03-30.md`)
 - Fibonacci sphere index-order creates south pole bias for plate type assignment — use seed-based hash scoring instead. (same source)
-- Erosion is sub-pixel at 512x512/face — don't rely on it for terrain character at preview resolution. (source: `docs/solutions/architecture/planet-gen-session-2-learnings-2026-03-30.md`)
+- Erosion is sub-pixel at 512x512/face — don't rely on it for terrain character at preview resolution. (source: `docs/solutions/architecture/globesmith-session-2-learnings-2026-03-30.md`)
 
 ## Key Technical Decisions
 
@@ -361,7 +361,7 @@ Proposed per-texel flow:
 
 - **Origin document:** [Physics terrain rebuild requirements](docs/brainstorms/2026-04-02-physics-terrain-rebuild-requirements.md)
 - Past solution: [Tectonic terrain architecture](docs/solutions/architecture/tectonic-terrain-architecture-2026-03-30.md)
-- Past solution: [Session 2 learnings](docs/solutions/architecture/planet-gen-session-2-learnings-2026-03-30.md)
+- Past solution: [Session 2 learnings](docs/solutions/architecture/globesmith-session-2-learnings-2026-03-30.md)
 - Research: [Tectonic algorithms](docs/research/tectonic-algorithms.md) — Voronoi plates, boundary classification, isostasy, WGSL code reference
 - Research: [Planetary interior formation](docs/research/planetary-interior-formation.md) — convection regimes, tectonic decision framework
 - Research: [Procedural planet generation](docs/research/procedural-planet-generation.md) — hypsometric curves, terrain pipeline, erosion rates

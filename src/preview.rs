@@ -6789,21 +6789,21 @@ fn seam_oracle(@builtin(global_invocation_id) id: vec3<u32>) {
         let required_env =
             |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"));
         for (name, current) in [
-            ("PLANET_GEN_U16_ADAPTER_NAME", gpu.adapter_info.name.clone()),
+            ("GLOBESMITH_U16_ADAPTER_NAME", gpu.adapter_info.name.clone()),
             (
-                "PLANET_GEN_U16_ADAPTER_BACKEND",
+                "GLOBESMITH_U16_ADAPTER_BACKEND",
                 format!("{:?}", gpu.adapter_info.backend),
             ),
             (
-                "PLANET_GEN_U16_ADAPTER_DEVICE_TYPE",
+                "GLOBESMITH_U16_ADAPTER_DEVICE_TYPE",
                 format!("{:?}", gpu.adapter_info.device_type),
             ),
             (
-                "PLANET_GEN_U16_ADAPTER_DRIVER",
+                "GLOBESMITH_U16_ADAPTER_DRIVER",
                 gpu.adapter_info.driver.clone(),
             ),
             (
-                "PLANET_GEN_U16_ADAPTER_DRIVER_INFO",
+                "GLOBESMITH_U16_ADAPTER_DRIVER_INFO",
                 gpu.adapter_info.driver_info.clone(),
             ),
         ] {
@@ -6815,8 +6815,8 @@ fn seam_oracle(@builtin(global_invocation_id) id: vec3<u32>) {
             );
         }
         for (name, current) in [
-            ("PLANET_GEN_U16_ADAPTER_VENDOR_ID", gpu.adapter_info.vendor),
-            ("PLANET_GEN_U16_ADAPTER_DEVICE_ID", gpu.adapter_info.device),
+            ("GLOBESMITH_U16_ADAPTER_VENDOR_ID", gpu.adapter_info.vendor),
+            ("GLOBESMITH_U16_ADAPTER_DEVICE_ID", gpu.adapter_info.device),
         ] {
             let expected = required_env(name);
             assert_eq!(
@@ -6959,8 +6959,8 @@ fn seam_oracle(@builtin(global_invocation_id) id: vec3<u32>) {
             parse_u4_positive_p95(name, &required_env(name))
                 .unwrap_or_else(|error| panic!("{error}"))
         };
-        let baseline_on = baseline_p95("PLANET_GEN_U16_CLOUDS_ON_P95_MS");
-        let baseline_off = baseline_p95("PLANET_GEN_U16_CLOUDS_OFF_P95_MS");
+        let baseline_on = baseline_p95("GLOBESMITH_U16_CLOUDS_ON_P95_MS");
+        let baseline_off = baseline_p95("GLOBESMITH_U16_CLOUDS_OFF_P95_MS");
         assert!(baseline_on.is_finite() && baseline_on > 0.0);
         assert!(baseline_off.is_finite() && baseline_off > 0.0);
         let measure_p95 = |settings: PreviewUniforms| {
@@ -7086,7 +7086,7 @@ fn seam_oracle(@builtin(global_invocation_id) id: vec3<u32>) {
                 .all(|(index, (on, off))| sphere_mask(size, index) || on == off)
         );
 
-        let artifact_dir = std::path::Path::new("/tmp/planet-gen-u4-corrected-768");
+        let artifact_dir = std::path::Path::new("/tmp/globesmith-u4-corrected-768");
         let _ = std::fs::remove_dir_all(artifact_dir);
         std::fs::create_dir_all(artifact_dir).expect("create U4 artifact directory");
         let write = |name: &str, pixels: &[u8]| {

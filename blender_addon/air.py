@@ -20,13 +20,13 @@ from mathutils import Vector
 from . import cloud_bridge
 from .cloud_bridge import _math, _new_group, _socket, _vmath
 
-SUN = "Planet Gen Sun"
-AIR = "Planet Gen Air"
-AIR_MATERIAL = "Planet Gen Air"
-AIR_GROUP = "PlanetGen Air Shell"
-AIR_NODE = "Planet Gen Air Shell"
-PICTURE_NODE = "Planet Gen Air Picture"
-STARS_WORLD = "Planet Gen Stars"
+SUN = "GlobeSmith Sun"
+AIR = "GlobeSmith Air"
+AIR_MATERIAL = "GlobeSmith Air"
+AIR_GROUP = "GlobeSmith Air Shell"
+AIR_NODE = "GlobeSmith Air Shell"
+PICTURE_NODE = "GlobeSmith Air Picture"
+STARS_WORLD = "GlobeSmith Stars"
 
 # A white surface facing the sun comes out at 1.5, as in the app.
 SUN_ENERGY = 1.5 * math.pi
@@ -333,12 +333,12 @@ def light_clouds():
     """Lets the clouds of the live planet turn to the sun, once both are there."""
     lamp = bpy.data.objects.get(SUN)
     material = bpy.data.materials.get(cloud_bridge.LIVE_MATERIAL)
-    if lamp is None or material is None or material.get("planetgen_sun") == lamp:
+    if lamp is None or material is None or material.get("globesmith_sun") == lamp:
         return
     for node in material.node_tree.nodes:
         if node.type == "GROUP" and "Sun Direction" in node.inputs:
             _follow_direction(node.inputs["Sun Direction"], lamp)
-    material["planetgen_sun"] = lamp
+    material["globesmith_sun"] = lamp
 
 
 def _follow_lamp(shell, lamp):
@@ -371,8 +371,8 @@ def _lamp(planet, collection, light):
         if material is not None and AIR_NODE in material.node_tree.nodes:
             _follow_lamp(material.node_tree.nodes[AIR_NODE], lamp)
     seen = json.dumps([light["direction"], light["color"], light["angle"]])
-    if lamp.get("planetgen_sun") != seen:
-        lamp["planetgen_sun"] = seen
+    if lamp.get("globesmith_sun") != seen:
+        lamp["globesmith_sun"] = seen
         x, y, z = light["direction"]
         direction = planet.matrix_world.to_3x3() @ Vector((x, -z, y))
         lamp.rotation_mode = "XYZ"
@@ -402,10 +402,10 @@ def show(light, planet, collection, swap, sphere):
         shell.scale = [max(1.0 + air["height"], LOWEST_SHELL) * MESH_MARGIN] * 3
         if AIR_NODE in material.node_tree.nodes:
             material.node_tree.nodes[AIR_NODE].inputs["Height"].default_value = air["height"]
-    if shell is not None and shell.get("planetgen_air", True) != (air is not None):
+    if shell is not None and shell.get("globesmith_air", True) != (air is not None):
         shell.hide_viewport = shell.hide_render = air is None
     if shell is not None:
-        shell["planetgen_air"] = air is not None
+        shell["globesmith_air"] = air is not None
 
 
 def star_world():

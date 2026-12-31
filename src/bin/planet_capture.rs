@@ -31,7 +31,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use planet_gen::{
+use globesmith::{
     export::{self, ExportConfig, ExportLayers, ExportProgress},
     fields::{Ground, Weather, weather_systems},
     gpu::{GpuContext, PassTimer, SubmittedWork},
@@ -650,7 +650,7 @@ fn main() {
             .map(|pair| pair[1].clone())
     };
     let size: u32 = value("--size").map_or(768, |v| v.parse().expect("--size is a u32"));
-    let res: u32 = value("--res").map_or(planet_gen::preview::DEFAULT_PREVIEW_SIZE, |v| {
+    let res: u32 = value("--res").map_or(globesmith::preview::DEFAULT_PREVIEW_SIZE, |v| {
         v.parse().expect("--res is a u32")
     });
     let seed: Option<u32> = value("--seed").map(|v| v.parse().expect("--seed is a u32"));

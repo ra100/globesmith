@@ -1,16 +1,16 @@
 [package]
-name = "planet-gen"
+name = "globesmith"
 version = "0.8.0"
 edition = "2024"
 description = "GPU-accelerated procedural planet generator for VFX"
 license = "MIT"
 authors = ["ra100"]
-repository = "https://github.com/ra100/planet-gen"
-homepage = "https://github.com/ra100/planet-gen"
+repository = "https://github.com/ra100/globesmith"
+homepage = "https://github.com/ra100/globesmith"
 readme = "README.md"
 keywords = ["procedural", "planet", "terrain", "wgpu", "vfx"]
 categories = ["graphics", "rendering", "simulation"]
-default-run = "planet-gen"
+default-run = "globesmith"
 
 [features]
 validation = []

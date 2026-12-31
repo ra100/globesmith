@@ -1,5 +1,5 @@
 use bytemuck::Zeroable;
-use planet_gen::{
+use globesmith::{
     cloud_synthesis::{SYSTEM_TROPICAL, weather_systems_with_storms},
     gpu::GpuContext,
     planet::{DerivedProperties, PlanetParams},
@@ -205,7 +205,7 @@ fn main() {
         setting("cloud_synthesis", 1.0),
         setting(
             "storm_intensity",
-            planet_gen::cloud_synthesis::DEFAULT_STORM_INTENSITY,
+            globesmith::cloud_synthesis::DEFAULT_STORM_INTENSITY,
         ),
     );
     let mut views = parse_views(
@@ -253,7 +253,7 @@ fn main() {
     u.atm_pressure = derived.surface_pressure_bar;
     u.planet_radius_km = derived.radius_km;
     let render = |renderer: &mut PreviewRenderer,
-                  synthesis: &planet_gen::cloud_synthesis::CloudSynthesisGpu,
+                  synthesis: &globesmith::cloud_synthesis::CloudSynthesisGpu,
                   views: &[View],
                   tag: &str| {
         renderer.resize_target(&gpu, size, |_| {});
@@ -349,7 +349,7 @@ fn main() {
                 json["storm_intensity"].as_f64().map_or(
                     setting(
                         "storm_intensity",
-                        planet_gen::cloud_synthesis::DEFAULT_STORM_INTENSITY,
+                        globesmith::cloud_synthesis::DEFAULT_STORM_INTENSITY,
                     ),
                     |v| v as f32,
                 ),

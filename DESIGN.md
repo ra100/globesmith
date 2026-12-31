@@ -1,15 +1,15 @@
 ---
-name: Planet Gen
+name: GlobeSmith
 description: A native egui workbench for generating and exploring physically plausible planets.
 ---
 
-# Design System: Planet Gen
+# Design System: GlobeSmith
 
 ## Overview
 
 **Creative North Star: "The Planetarium Workbench"**
 
-Planet Gen is a restrained native desktop tool for focused exploration. It preserves the existing egui dark/default system instead of introducing a parallel brand palette: a resizable parameter side panel, a rendered planet workspace, clear group boundaries, and direct manipulation are the visual language.
+GlobeSmith is a restrained native desktop tool for focused exploration. It preserves the existing egui dark/default system instead of introducing a parallel brand palette: a resizable parameter side panel, a rendered planet workspace, clear group boundaries, and direct manipulation are the visual language.
 
 The product starts simple and makes technical detail available when it matters. Primary controls remain visible; advanced tuning, render-layer switches, managed-model details, generation status, warnings, and provenance details are progressively disclosed. The system rejects raw paths, approval files, ONNX/CUDA terminology, and configuration terminology in the primary detailed-terrain flow, decorative web-card styling, and status that depends on color alone.
 

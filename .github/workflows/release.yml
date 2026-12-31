@@ -52,8 +52,8 @@ jobs:
       matrix:
         # The oldest supported runners keep the glibc requirement low.
         include:
-          - { arch: x86_64, runner: ubuntu-22.04, triplet: planetgen-x64-linux }
-          - { arch: arm64, runner: ubuntu-22.04-arm, triplet: planetgen-arm64-linux }
+          - { arch: x86_64, runner: ubuntu-22.04, triplet: globesmith-x64-linux }
+          - { arch: arm64, runner: ubuntu-22.04-arm, triplet: globesmith-arm64-linux }
     runs-on: ${{ matrix.runner }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -96,23 +96,23 @@ jobs:
             target
           key: release-${{ runner.os }}-${{ matrix.arch }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Build
-        run: cargo build --release --locked --bin planet-gen
+        run: cargo build --release --locked --bin globesmith
       - name: Check the binary is self-contained
         run: |
-          ldd target/release/planet-gen
-          if ldd target/release/planet-gen | grep -Ei 'openexr|imath|deflate|openjph'; then
-            echo "::error::planet-gen links OpenEXR dynamically"
+          ldd target/release/globesmith
+          if ldd target/release/globesmith | grep -Ei 'openexr|imath|deflate|openjph'; then
+            echo "::error::globesmith links OpenEXR dynamically"
             exit 1
           fi
-          target/release/planet-gen --version
+          target/release/globesmith --version
       - name: Package
         run: |
-          name="planet-gen-$VERSION-linux-${{ matrix.arch }}"
+          name="globesmith-$VERSION-linux-${{ matrix.arch }}"
           mkdir -p "dist/$name"
-          cp target/release/planet-gen "dist/$name/"
-          strip "dist/$name/planet-gen"
-          cp packaging/linux/planet-gen.desktop packaging/linux/install.sh "dist/$name/"
-          cp assets/planet-gen-icon.png "dist/$name/planet-gen.png"
+          cp target/release/globesmith "dist/$name/"
+          strip "dist/$name/globesmith"
+          cp packaging/linux/globesmith.desktop packaging/linux/install.sh "dist/$name/"
+          cp assets/globesmith-icon.png "dist/$name/globesmith.png"
           cp LICENSE CREDITS.md README.md CHANGELOG.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
       - uses: actions/upload-artifact@v4
@@ -125,7 +125,7 @@ jobs:
     runs-on: windows-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      TRIPLET: planetgen-x64-windows
+      TRIPLET: globesmith-x64-windows
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -153,22 +153,22 @@ jobs:
             target
           key: release-${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Build
-        run: cargo build --release --locked --bin planet-gen
+        run: cargo build --release --locked --bin globesmith
       - name: Package
         shell: pwsh
         run: |
-          $name = "planet-gen-$env:VERSION-windows-x86_64"
+          $name = "globesmith-$env:VERSION-windows-x86_64"
           $dir = "dist\$name"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item target\release\planet-gen.exe $dir
+          Copy-Item target\release\globesmith.exe $dir
           Copy-Item "$env:OPENEXR_BIN_DIR\*.dll" $dir
           Copy-Item LICENSE, CREDITS.md, README.md, CHANGELOG.md $dir
           Get-ChildItem $dir
           # The exe is a GUI app, so check the exit code: a missing DLL fails
           # with 0xC0000135 before main runs.
-          $proc = Start-Process -FilePath "$dir\planet-gen.exe" -ArgumentList "--version" `
+          $proc = Start-Process -FilePath "$dir\globesmith.exe" -ArgumentList "--version" `
             -WorkingDirectory $dir -Wait -PassThru
-          if ($proc.ExitCode -ne 0) { throw "planet-gen.exe failed to start: $($proc.ExitCode)" }
+          if ($proc.ExitCode -ne 0) { throw "globesmith.exe failed to start: $($proc.ExitCode)" }
           Compress-Archive -Path $dir -DestinationPath "dist\$name.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -197,12 +197,12 @@ jobs:
           EOF
           mkdir -p dist
           # Blender 4.2+ extension: manifest at the zip root.
-          (cd blender_addon && zip -r "../dist/planet-gen-blender-$VERSION.zip" . -x '__pycache__/*')
+          (cd blender_addon && zip -r "../dist/globesmith-blender-$VERSION.zip" . -x '__pycache__/*')
           # Blender 4.1 legacy add-on: one package folder, no manifest.
-          legacy="$RUNNER_TEMP/legacy/planetgen_addon"
+          legacy="$RUNNER_TEMP/legacy/globesmith_addon"
           mkdir -p "$legacy"
           cp blender_addon/*.py blender_addon/README.md "$legacy/"
-          (cd "$RUNNER_TEMP/legacy" && zip -r "$GITHUB_WORKSPACE/dist/planet-gen-blender-$VERSION-legacy.zip" planetgen_addon)
+          (cd "$RUNNER_TEMP/legacy" && zip -r "$GITHUB_WORKSPACE/dist/globesmith-blender-$VERSION-legacy.zip" globesmith_addon)
       - uses: actions/upload-artifact@v4
         with:
           name: blender
@@ -241,15 +241,15 @@ jobs:
 
           | Platform | File |
           | --- | --- |
-          | Windows 10/11 (x64) | `planet-gen-*-windows-x86_64.zip`: unzip and run `planet-gen.exe` |
-          | Linux (glibc 2.35+) | `planet-gen-*-linux-x86_64.tar.gz` or `-linux-arm64.tar.gz`: run `./planet-gen` or `./install.sh` |
-          | Blender 4.2+ | `planet-gen-blender-*.zip`: Edit > Preferences > Get Extensions > Install from Disk |
-          | Blender 4.1 | `planet-gen-blender-*-legacy.zip`: Edit > Preferences > Add-ons > Install |
+          | Windows 10/11 (x64) | `globesmith-*-windows-x86_64.zip`: unzip and run `globesmith.exe` |
+          | Linux (glibc 2.35+) | `globesmith-*-linux-x86_64.tar.gz` or `-linux-arm64.tar.gz`: run `./globesmith` or `./install.sh` |
+          | Blender 4.2+ | `globesmith-blender-*.zip`: Edit > Preferences > Get Extensions > Install from Disk |
+          | Blender 4.1 | `globesmith-blender-*-legacy.zip`: Edit > Preferences > Add-ons > Install |
           EOF
           (cd dist && sha256sum * > SHA256SUMS.txt)
       - name: Create draft release
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --draft --title "Planet Gen $VERSION" --notes-file notes.md
+            --draft --title "GlobeSmith $VERSION" --notes-file notes.md
       - name: Start the macOS bundles
         run: gh workflow run release-macos.yml --ref "$GITHUB_REF_NAME"

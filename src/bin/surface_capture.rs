@@ -1,5 +1,5 @@
 use bytemuck::Zeroable;
-use planet_gen::{
+use globesmith::{
     export::{ExportConfig, ExportLayers, run_export},
     gpu::GpuContext,
     planet::{DerivedProperties, PlanetParams},
@@ -155,16 +155,16 @@ fn main() {
                 ..Default::default()
             },
             night_lights: 0.0,
-            // PLANET_GEN_BAKE_AO=0.6 bakes the broad AO into albedo.png.
-            albedo_ao: std::env::var("PLANET_GEN_BAKE_AO")
+            // GLOBESMITH_BAKE_AO=0.6 bakes the broad AO into albedo.png.
+            albedo_ao: std::env::var("GLOBESMITH_BAKE_AO")
                 .ok()
                 .and_then(|value| value.parse().ok()),
             cloud_thin_lift: 0.0,
             cloud_synthesis: 0.0,
-            storm_intensity: planet_gen::cloud_synthesis::DEFAULT_STORM_INTENSITY,
+            storm_intensity: globesmith::cloud_synthesis::DEFAULT_STORM_INTENSITY,
             lava_glow: 0.0,
             star_direction: [0.0, 0.0, 1.0],
-            river_meshes: planet_gen::rivers::MeshCache::default(),
+            river_meshes: globesmith::rivers::MeshCache::default(),
         };
         let terrain_params = TerrainGenerationParams {
             seed,

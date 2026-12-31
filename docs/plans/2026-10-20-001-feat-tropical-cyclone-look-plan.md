@@ -3,7 +3,7 @@ title: Tropical cyclone look and Storms controls
 type: feat
 status: completed
 date: 2026-10-20
-origin: R in the PlanetGen project thread (2026-10-20): the storm eye and the whole storm looked weird; implement the neglected Storms controls; check how experts approach it
+origin: R in the GlobeSmith project thread (2026-10-20): the storm eye and the whole storm looked weird; implement the neglected Storms controls; check how experts approach it
 ---
 
 # Tropical cyclone look and Storms controls

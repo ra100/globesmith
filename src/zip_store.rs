@@ -127,7 +127,7 @@ mod tests {
             (directory[0] as u32).to_le_bytes()
         );
         // Set for the external check with a real ZIP tool.
-        if let Some(path) = std::env::var_os("PLANET_GEN_ZIP_TEST_OUTPUT") {
+        if let Some(path) = std::env::var_os("GLOBESMITH_ZIP_TEST_OUTPUT") {
             std::fs::write(path, &archive).unwrap();
         }
     }

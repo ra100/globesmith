@@ -1,4 +1,4 @@
-"""Headless Cycles render of a Planet Gen export through the cloud bridge.
+"""Headless Cycles render of a GlobeSmith export through the cloud bridge.
 
 Needs `pip install bpy`. The export directory holds albedo.png and
 cloud_density.exr (`planet_capture OUT --file PLANET.json --export FACE_RES`

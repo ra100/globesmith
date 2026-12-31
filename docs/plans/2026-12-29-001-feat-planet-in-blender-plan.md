@@ -3,7 +3,7 @@ title: The planet drawn by Blender itself
 type: feat
 status: active
 date: 2026-12-29
-origin: R's request of 2026-12-28, PlanetGen inside Blender without maps sent there and back
+origin: R's request of 2026-12-28, GlobeSmith inside Blender without maps sent there and back
 ---
 
 # The planet drawn by Blender itself

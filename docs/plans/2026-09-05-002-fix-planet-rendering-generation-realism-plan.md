@@ -16,7 +16,7 @@ The user authorized implementation on 2026-09-05. No additional approval is need
 
 ## Baseline evidence
 
-Review and diagnostic source: `/tmp/planet-gen-realism-review/REVIEW.md` and `capture.rs`. Captures use the current shaders, seed 42, cloud seed 1042, 768-pixel terrain/preview, 384-pixel weather, and native defaults. The renderer ran on llvmpipe; native display composition and hardware performance were not measured.
+Review and diagnostic source: `/tmp/globesmith-realism-review/REVIEW.md` and `capture.rs`. Captures use the current shaders, seed 42, cloud seed 1042, 768-pixel terrain/preview, 384-pixel weather, and native defaults. The renderer ran on llvmpipe; native display composition and hardware performance were not measured.
 
 Measured defects:
 
@@ -113,9 +113,9 @@ Terra and Sol were launched as requested and made partial changes, then both sto
 New diagnostic: `src/bin/realism_capture.rs`.
 
 ```sh
-rtk cargo run --bin realism_capture -- /tmp/planet-gen-realism-after-final 42 768
-rtk cargo run --bin realism_capture -- /tmp/planet-gen-realism-seed137 137 256
-rtk cargo run --bin realism_capture -- /tmp/planet-gen-realism-seed999 999 256
+rtk cargo run --bin realism_capture -- /tmp/globesmith-realism-after-final 42 768
+rtk cargo run --bin realism_capture -- /tmp/globesmith-realism-seed137 137 256
+rtk cargo run --bin realism_capture -- /tmp/globesmith-realism-seed999 999 256
 ```
 
 These output default/crescent, daylight, complete backlighting, cloud/atmosphere toggles, surface-only, density, and interactive-readback images. Seed 42 is captured at the baseline's 768 px; other seeds are 256 px. All use cloud seed = planet seed + 1000 and a 384 px weather field.
@@ -165,12 +165,12 @@ within 0.15%; the original shape-preservation limits remain unchanged.
 
 `realism_capture` now saves `actual-density-no-detail.png` and
 `daylight-no-detail.png` alongside the active-detail captures. Visually inspected
-seed 42 at 768 px in `/tmp/planet-gen-cloud-detail-fix`: broad structures remain
+seed 42 at 768 px in `/tmp/globesmith-cloud-detail-fix`: broad structures remain
 cohesive and the repeating high-contrast breakup is removed. The underlying coarse
 weather resolution is still visible; this correction does not invent a new cloud
 simulation to hide it. Focused detail regressions: 2 passed.
 Seeds 137 and 999 were also captured and visually checked at 256 px in
-`/tmp/planet-gen-cloud-detail-fix137` and `/tmp/planet-gen-cloud-detail-fix999`.
+`/tmp/globesmith-cloud-detail-fix137` and `/tmp/globesmith-cloud-detail-fix999`.
 All three seeds preserve live/PNG parity within 1/255 for both color and density.
 Full follow-up library suite: **197 passed, 0 failed, 3 ignored**. Changed Rust
 files pass scoped formatting checks; `git diff --check` passes.
@@ -210,8 +210,8 @@ avoid sRGB8 saturation, where white pixels cannot measure optical-depth changes.
 The thin-shell oracle now computes the expected column analytically and accounts
 for sRGB8 readback quantization instead of pinning the old calibrated pixel.
 
-Reviewed captures: `/tmp/planet-gen-cloud-verified` (seed 42, 768 px) and
-`/tmp/planet-gen-cloud-boundaries-seed137` (seed 137, 768 px). Both include daylight,
+Reviewed captures: `/tmp/globesmith-cloud-verified` (seed 42, 768 px) and
+`/tmp/globesmith-cloud-boundaries-seed137` (seed 137, 768 px). Both include daylight,
 density, detail-off, night, and interactive-readback comparisons. Live/PNG maximum
 channel difference remains 1/255. Cloud outlines are more irregular without the
 repeated interior cells, but the broad weather organization remains stylized;
@@ -253,8 +253,8 @@ existing noise streams unchanged:
 
 Eight contour seeds retain occupied area within 0.36% and mean dense optical
 depth within 0.35% of detail-off. Reviewed 768 px captures in
-`/tmp/planet-gen-cloud-finer-final` (seed 42) and
-`/tmp/planet-gen-cloud-finer137` (seed 137), including zoom-1.55 density close-ups.
+`/tmp/globesmith-cloud-finer-final` (seed 42) and
+`/tmp/globesmith-cloud-finer137` (seed 137), including zoom-1.55 density close-ups.
 Seed 137 was captured before restoring the independent terrain filter; density
 is unaffected by that restoration. Broad weather-system interiors are still
 present by design; this pass targets the coarse procedural perturbation and
@@ -303,8 +303,8 @@ and water-budget thresholds remain unchanged. Published-output fingerprints
 intentionally change with the formation model; compatibility timesteps do not.
 
 Reviewed 768 px seed-42 and seed-137 captures in
-`/tmp/planet-gen-cloud-resolved-formation` and
-`/tmp/planet-gen-cloud-resolved-137`. The images have more connected decks and
+`/tmp/globesmith-cloud-resolved-formation` and
+`/tmp/globesmith-cloud-resolved-137`. The images have more connected decks and
 fewer imposed noise cutouts, but broad decks remain prominent; realistic frontal
 structure is still a limitation. Preview/PNG channel differences remain at most
 1/255. This pass leaves the preceding renderer detail tuning unchanged. No
@@ -337,11 +337,11 @@ and alternate JFA generators using shared `terrain_profiles.wgsl` functions:
   zero elevation. Add relative volcanic uplift instead, with value and slope
   tapering to zero at the perimeter; retain pre-existing relief beneath it.
 
-Seed-42 controls: `/tmp/planet-gen-height-before` is the committed baseline;
-`/tmp/planet-gen-height-after` changes only hotspots and leaves the broad
-contour problem visible; `/tmp/planet-gen-height-continuous` includes both
+Seed-42 controls: `/tmp/globesmith-height-before` is the committed baseline;
+`/tmp/globesmith-height-after` changes only hotspots and leaves the broad
+contour problem visible; `/tmp/globesmith-height-continuous` includes both
 corrections. Also reviewed seed 137 in
-`/tmp/planet-gen-height-continuous137`. Broad noise contours soften without
+`/tmp/globesmith-height-continuous137`. Broad noise contours soften without
 adding a replacement noise layer. Actual elevation changes are intentional:
 seed-42 measured ocean area moves from 65.12% to 67.10% at unchanged sea level,
 primarily because fake raised hotspot footprints disappear. Cloud shaders and
@@ -377,10 +377,10 @@ preview/export density reconstruction, not weather formation or terrain:
   No density is introduced outside existing layer support. Subpixel puffs blend
   back to unity; dense cores retain the existing preservation gates.
 
-The first seed-42 capture (`/tmp/planet-gen-cloud-families`) was too uniformly
+The first seed-42 capture (`/tmp/globesmith-cloud-families`) was too uniformly
 popcorn-like. Reduced low/deep weights and varied radii produce the retained
-version in `/tmp/planet-gen-cloud-families-varied` (seed 42) and
-`/tmp/planet-gen-cloud-families137` (seed 137). The latter also includes isolated
+version in `/tmp/globesmith-cloud-families-varied` (seed 42) and
+`/tmp/globesmith-cloud-families137` (seed 137). The latter also includes isolated
 deck/cumulus/storm/cirrus density captures with constant authored columns, useful
 for separating morphology from the generated weather distribution. These are
 diagnostic family fixtures, not globally realistic cloud distributions.
@@ -408,9 +408,9 @@ the low-family blend from 45% to 35%. These forms still multiply only existing
 low-cloud support; dense-deck protection and other cloud families are unchanged.
 This is a spatial hierarchy, not just weaker contrast on the rejected dots.
 
-Seed-42 before/after captures are `/tmp/planet-gen-cloud-families-varied` and
-`/tmp/planet-gen-cloud-clusters`; second-seed capture is
-`/tmp/planet-gen-cloud-clusters137`. The revised height-only/terrain inputs are
+Seed-42 before/after captures are `/tmp/globesmith-cloud-families-varied` and
+`/tmp/globesmith-cloud-clusters`; second-seed capture is
+`/tmp/globesmith-cloud-clusters137`. The revised height-only/terrain inputs are
 unchanged. The dominant low-cloud variation now reads as larger formations
 instead of the nearly uniform bright-dot texture. Fine kernels are skipped
 outside bank interiors; native GPU frame time remains unmeasured.
@@ -451,12 +451,12 @@ could contribute nothing because their local density there was zero.
   approximation with sampled coefficients, not full 3D lateral light transport
   or a new atmospheric simulation.
 
-Reviewed seed-42 before/after in `/tmp/planet-gen-cloud-clusters` and
-`/tmp/planet-gen-cloud-layer-lighting`. The intermediate wind/profile-only version
-is `/tmp/planet-gen-cloud-wind-layers`. Capture tooling now includes fixed-column
+Reviewed seed-42 before/after in `/tmp/globesmith-cloud-clusters` and
+`/tmp/globesmith-cloud-layer-lighting`. The intermediate wind/profile-only version
+is `/tmp/globesmith-cloud-wind-layers`. Capture tooling now includes fixed-column
 calm/east/north comparisons, which visibly turn the low-cloud structures with
 wind while holding mass/geometry constant. Final second-seed evidence is in
-`/tmp/planet-gen-cloud-layer-lighting137`.
+`/tmp/globesmith-cloud-layer-lighting137`.
 
 GPU regressions verify rotating directional gradients, calm-kernel equivalence
 (within 1e-6 for float evaluation differences), two-body vertical structure, and
@@ -490,11 +490,11 @@ the final sculpted geometry. Thin cirrus receives a small additional wind-filter
 67-frequency octave, gated by thin-cloud eligibility, wind strength, and footprint
 resolution. This does not add cloud mass outside authored support.
 
-Initial captures `/tmp/planet-gen-cloud-relief` and
-`/tmp/planet-gen-cloud-relief137` made some low tops read as smooth ovals. Reduced
-relief amplitudes are retained in `/tmp/planet-gen-cloud-relief-refined` and
-`/tmp/planet-gen-cloud-relief-refined137`; compare against the preceding
-`/tmp/planet-gen-cloud-layer-lighting` captures. The refinement is intentionally
+Initial captures `/tmp/globesmith-cloud-relief` and
+`/tmp/globesmith-cloud-relief137` made some low tops read as smooth ovals. Reduced
+relief amplitudes are retained in `/tmp/globesmith-cloud-relief-refined` and
+`/tmp/globesmith-cloud-relief-refined137`; compare against the preceding
+`/tmp/globesmith-cloud-layer-lighting` captures. The refinement is intentionally
 subtle rather than a new coarse shape model.
 
 The added GPU oracle checks monotonic bounded tops, unchanged zero-relief and
@@ -538,10 +538,10 @@ brightness and height. Storm-top relief, cirrus detail, normalized layer
 profiles, and lighting remain. No extra noise, opacity adjustment, terrain
 change, or transport/source-budget change is included.
 
-Circulation-only A/B captures: `/tmp/planet-gen-cloud-circulation` and
-`/tmp/planet-gen-cloud-circulation137`. Final reduced-blob captures:
-`/tmp/planet-gen-cloud-circulation-refined` and
-`/tmp/planet-gen-cloud-circulation-refined137`. The visual change is restrained;
+Circulation-only A/B captures: `/tmp/globesmith-cloud-circulation` and
+`/tmp/globesmith-cloud-circulation137`. Final reduced-blob captures:
+`/tmp/globesmith-cloud-circulation-refined` and
+`/tmp/globesmith-cloud-circulation-refined137`. The visual change is restrained;
 broad weather banks still exist and this does not establish photorealism or
 fully developed frontal dynamics. Regeneration is required for new wind fields.
 

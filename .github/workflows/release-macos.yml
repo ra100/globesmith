@@ -27,8 +27,8 @@ jobs:
       matrix:
         # Both build on Apple Silicon; Rosetta runs the Intel binary's checks.
         include:
-          - { arch: arm64, target: aarch64-apple-darwin, triplet: planetgen-arm64-osx }
-          - { arch: x86_64, target: x86_64-apple-darwin, triplet: planetgen-x64-osx }
+          - { arch: arm64, target: aarch64-apple-darwin, triplet: globesmith-arm64-osx }
+          - { arch: x86_64, target: x86_64-apple-darwin, triplet: globesmith-x64-osx }
     runs-on: macos-latest
     env:
       TRIPLET: ${{ matrix.triplet }}
@@ -79,43 +79,43 @@ jobs:
           # rustc does not link that library.
           runtime="$(clang -print-resource-dir)/lib/darwin/libclang_rt.osx.a"
           export CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS="-Clink-arg=$runtime"
-          cargo build --release --locked --bin planet-gen
+          cargo build --release --locked --bin globesmith
       - name: Check the binary is self-contained
         run: |
           if [ "${{ matrix.arch }}" = x86_64 ] && ! arch -x86_64 /usr/bin/true; then
             softwareupdate --install-rosetta --agree-to-license
           fi
-          otool -L target/$CARGO_BUILD_TARGET/release/planet-gen
-          if otool -L target/$CARGO_BUILD_TARGET/release/planet-gen | tail -n +2 | grep -Ev '^\s+(/System/|/usr/lib/)'; then
-            echo "::error::planet-gen links libraries outside the system"
+          otool -L target/$CARGO_BUILD_TARGET/release/globesmith
+          if otool -L target/$CARGO_BUILD_TARGET/release/globesmith | tail -n +2 | grep -Ev '^\s+(/System/|/usr/lib/)'; then
+            echo "::error::globesmith links libraries outside the system"
             exit 1
           fi
-          target/$CARGO_BUILD_TARGET/release/planet-gen --version
+          target/$CARGO_BUILD_TARGET/release/globesmith --version
       - name: Build app bundle and disk image
         run: |
-          app="dist/Planet Gen.app"
+          app="dist/GlobeSmith.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-          cp target/$CARGO_BUILD_TARGET/release/planet-gen "$app/Contents/MacOS/"
-          strip "$app/Contents/MacOS/planet-gen"
+          cp target/$CARGO_BUILD_TARGET/release/globesmith "$app/Contents/MacOS/"
+          strip "$app/Contents/MacOS/globesmith"
           sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 
-          iconset="$RUNNER_TEMP/planet-gen.iconset"
+          iconset="$RUNNER_TEMP/globesmith.iconset"
           mkdir -p "$iconset"
           for size in 16 32 128 256 512; do
-            sips -s format png -z $size $size assets/planet-gen-icon.png \
+            sips -s format png -z $size $size assets/globesmith-icon.png \
               --out "$iconset/icon_${size}x${size}.png" >/dev/null
             double=$((size * 2))
             if [ $double -le 512 ]; then
-              sips -s format png -z $double $double assets/planet-gen-icon.png \
+              sips -s format png -z $double $double assets/globesmith-icon.png \
                 --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
             fi
           done
-          iconutil -c icns "$iconset" -o "$app/Contents/Resources/planet-gen.icns"
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/globesmith.icns"
 
           # Ad-hoc signature: not notarized, so first launch needs
           # right-click > Open (see README).
           codesign --force --deep --sign - "$app"
-          "$app/Contents/MacOS/planet-gen" --version
+          "$app/Contents/MacOS/globesmith" --version
 
           staging="$RUNNER_TEMP/dmg"
           mkdir -p "$staging"
@@ -123,8 +123,8 @@ jobs:
           ln -s /Applications "$staging/Applications"
           cp LICENSE "$staging/LICENSE.txt"
           cp CREDITS.md "$staging/CREDITS.md"
-          hdiutil create -volname "Planet Gen" -srcfolder "$staging" -ov -format UDZO \
-            "dist/planet-gen-$VERSION-macos-${{ matrix.arch }}.dmg"
+          hdiutil create -volname "GlobeSmith" -srcfolder "$staging" -ov -format UDZO \
+            "dist/globesmith-$VERSION-macos-${{ matrix.arch }}.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
@@ -152,7 +152,7 @@ jobs:
           mkdir -p dist
           cd dist
           for arch in arm64 x86_64; do
-            [ -e "planet-gen-$VERSION-macos-$arch.dmg" ] ||
+            [ -e "globesmith-$VERSION-macos-$arch.dmg" ] ||
               echo "::warning::No macOS $arch bundle. Re-run its job to add it to the release."
           done
           ls ./*.dmg >/dev/null 2>&1 || exit 0
@@ -167,7 +167,7 @@ jobs:
           : > rows.md
           while read -r arch chip; do
             if grep -q -- "-macos-$arch\.dmg$" assets.txt; then
-              echo "| macOS 11+ ($chip) | \`planet-gen-*-macos-$arch.dmg\`: drag to Applications; first launch with right-click > Open |" >> rows.md
+              echo "| macOS 11+ ($chip) | \`globesmith-*-macos-$arch.dmg\`: drag to Applications; first launch with right-click > Open |" >> rows.md
             fi
           done <<'EOF'
           arm64 Apple Silicon

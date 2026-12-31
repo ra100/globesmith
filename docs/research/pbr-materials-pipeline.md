@@ -26,7 +26,7 @@ This document consolidates deep-dive research on the PBR materials pipeline for 
 - **PBR map generation**: Weathering-driven roughness, curvature-based roughness derivation, metallic maps from mineral composition, parallax occlusion mapping vs tessellation, and height-based material blending.
 - **Material science**: Rock-type albedo by geological classification (igneous, metamorphic, sedimentary), mineral-specific weathering rates and color shifts, space weathering on airless bodies, and regolith optical effects.
 
-The goal is to provide implementation-ready detail for Planet Gen's future 8K+ export pipeline and physically-based terrain coloring.
+The goal is to provide implementation-ready detail for GlobeSmith's future 8K+ export pipeline and physically-based terrain coloring.
 
 ---
 

@@ -1,5 +1,5 @@
 use bytemuck::Zeroable;
-use planet_gen::{
+use globesmith::{
     cloud_synthesis::weather_systems,
     gpu::GpuContext,
     planet::{DerivedProperties, PlanetParams},

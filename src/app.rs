@@ -98,7 +98,7 @@ struct PreviewInputs<'a> {
     weather: Option<(&'a wgpu::TextureView, &'a wgpu::TextureView)>,
 }
 
-pub struct PlanetGenApp {
+pub struct GlobeSmithApp {
     gpu: Arc<GpuContext>,
     preview_renderer: PreviewRenderer,
     terrain_compute: TerrainComputePipeline,
@@ -297,7 +297,7 @@ pub struct PlanetGenApp {
     hud_rect: egui::Rect,
 }
 
-impl PlanetGenApp {
+impl GlobeSmithApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
         crate::ui::apply_theme(&cc.egui_ctx);
         let render_state = cc
@@ -2082,7 +2082,7 @@ const PREVIEW_QUALITIES: [(u32, &str); 3] = [
 
 const TABS: [&str; 5] = ["PLANET", "TERRAIN", "CLIMATE", "LOOK", "RENDER"];
 
-impl PlanetGenApp {
+impl GlobeSmithApp {
     fn export_layer_flags(&self) -> [bool; EXPORT_LAYERS.len()] {
         [
             self.export_albedo,
@@ -2368,7 +2368,7 @@ impl PlanetGenApp {
     /// Keep the window title on the current file: `abc.002.json • — Planet
     /// Gen 0.2.0`, with `•` while there are unsaved changes.
     fn sync_window_title(&mut self, ctx: &egui::Context) {
-        let app = format!("Planet Gen {}", env!("CARGO_PKG_VERSION"));
+        let app = format!("GlobeSmith {}", env!("CARGO_PKG_VERSION"));
         let title = match self.last_file_path.as_ref().and_then(|p| p.file_name()) {
             Some(name) => {
                 let dirty = if self.has_unsaved_changes() {
@@ -2669,7 +2669,7 @@ impl PlanetGenApp {
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 let mut wordmark = egui::text::LayoutJob::single_section(
-                    "PLANET".to_owned(),
+                    "GLOBE".to_owned(),
                     egui::TextFormat {
                         font_id: egui::FontId::monospace(14.0),
                         color: theme::TEXT,
@@ -2677,7 +2677,7 @@ impl PlanetGenApp {
                     },
                 );
                 wordmark.append(
-                    "·GEN",
+                    "·SMITH",
                     0.0,
                     egui::TextFormat {
                         font_id: egui::FontId::monospace(14.0),
@@ -3831,7 +3831,7 @@ if self.advanced_controls {                        widgets::instrument_row(
         ui.add(
             egui::Hyperlink::from_label_and_url(
                 RichText::new("4K to 16K: use the desktop app").small(),
-                "https://github.com/ra100/planet-gen/releases/latest",
+                "https://github.com/ra100/globesmith/releases/latest",
             )
             .open_in_new_tab(true),
         );
@@ -3999,7 +3999,7 @@ if self.advanced_controls {                        widgets::instrument_row(
         match bridge.status() {
             LinkStatus::Waiting => widgets::dim(
                 ui,
-                "Press Connect in Blender's Planet Gen panel to see this planet there. It then \
+                "Press Connect in Blender's GlobeSmith panel to see this planet there. It then \
                  follows every change.",
             ),
             LinkStatus::Current(size) => {
@@ -4260,7 +4260,7 @@ if self.advanced_controls {                        widgets::instrument_row(
     }
 }
 
-impl eframe::App for PlanetGenApp {
+impl eframe::App for GlobeSmithApp {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         // A slow frame batches the release with later cursor moves; end the
         // batch at the release so sliders don't jump to the final cursor.
@@ -4400,7 +4400,7 @@ impl eframe::App for PlanetGenApp {
                     if let Some(frame) = self.blender_frame() {
                         widgets::outside_frame(ui, rect, frame);
                         response.on_hover_text(
-                            "Blender's camera sets this view. For your own, set App View in Blender's Planet Gen panel to Own",
+                            "Blender's camera sets this view. For your own, set App View in Blender's GlobeSmith panel to Own",
                         );
                         return;
                     }
@@ -4783,7 +4783,7 @@ mod tests {
 
     #[test]
     fn atomic_write_replaces_file_and_leaves_no_temp() {
-        let dir = std::env::temp_dir().join(format!("planet-gen-save-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("globesmith-save-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("abc.001.json");
         write_atomically(&path, b"first").unwrap();
@@ -4967,7 +4967,7 @@ mod tests {
         assert_eq!(preview.continent_size_variety, 0.8);
 
         let gpu = GpuContext::new().expect("GPU init failed");
-        let root = std::env::temp_dir().join(format!("planet-gen-parity-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("globesmith-parity-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (progress, _progress_rx) = std::sync::mpsc::channel();
         let exported = run_export(

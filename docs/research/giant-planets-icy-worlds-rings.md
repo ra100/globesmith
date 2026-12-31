@@ -2,7 +2,7 @@
 
 Research for phase 19 (gas giants, ice giants, icy worlds, ring systems).
 It collects who works on each problem, what the literature says that a
-renderer can use, and how PlanetGen turns it into parameters. Numbers are
+renderer can use, and how GlobeSmith turns it into parameters. Numbers are
 quoted from the sources listed at the end; where a number is our own fit it
 says so.
 
@@ -29,7 +29,7 @@ because degeneracy pressure takes over. A 2023 revision (Müller et al.)
 puts the break at 124 M⊕ with R ∝ M^0.55 below and M^0.01 above. Rogers
 (2015) found most planets above ~1.6 R⊕ (~4–6 M⊕) are not rocky.
 
-PlanetGen keeps its rocky R ∝ M^0.27 and blends towards a giant radius
+GlobeSmith keeps its rocky R ∝ M^0.27 and blends towards a giant radius
 with the envelope fraction:
 
 - R_nep = 1.21 R⊕ (M / 2 M⊕)^0.589 and R_jov = 11.2 R⊕ (M / 318 M⊕)^-0.04,
@@ -136,7 +136,7 @@ count, contrast, vortex placement and colour are all hand tuned. Curl
 noise (Bridson et al. 2007) gives divergence-free swirls; domain warping
 (Quilez) folds bands into filaments.
 
-**What PlanetGen does instead**: the same latitude lookup, but the number
+**What GlobeSmith does instead**: the same latitude lookup, but the number
 of bands, their poleward widening, the jet direction, the vortex latitudes
 and the palette are derived from the physics above. Turbulence is sheared
 along the jets, strongest on jet flanks and in belts; vortices swirl the
@@ -185,7 +185,7 @@ is exp(−τ/μ). The planet's shadow falls on the rings and the rings' shadow
 on the planet attenuates sunlight by exp(−τ/μ₀) at the point where the
 sun ray crosses the ring plane.
 
-### What was wrong in PlanetGen
+### What was wrong in GlobeSmith
 
 1. Rings were only composited where the view ray missed the planet and its
    atmosphere, so the near side of the rings never crossed the planet disk.
@@ -216,7 +216,7 @@ sun ray crosses the ring plane.
   turn into palimpsests (Schenk 2002). Europa's craters change form at
   ~8 and ~30 km, which constrains its ice shell to > 19 km (Schenk 2002).
 
-## How PlanetGen uses it
+## How GlobeSmith uses it
 
 - **Envelope fraction** (AUTO from mass, rising from 3 to 8 M⊕ after
   Rogers 2015, with a slider): blends radius and gravity to the giant

@@ -1,6 +1,6 @@
 use std::{fmt, fs, io::Read, path::Path};
 
-use planet_gen::terrain_compute::TectonicTerrain;
+use globesmith::terrain_compute::TectonicTerrain;
 
 pub const CANONICAL_FACE_NAMES: [&str; 6] = [
     "posx.f32le",

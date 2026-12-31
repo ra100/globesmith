@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Planet Gen
+Name=GlobeSmith
 GenericName=Planet Generator
 Comment=GPU-accelerated procedural planet generator
-Exec=planet-gen
-Icon=planet-gen
+Exec=globesmith
+Icon=globesmith
 Terminal=false
 Categories=Graphics;3DGraphics;
 Keywords=planet;procedural;terrain;texture;

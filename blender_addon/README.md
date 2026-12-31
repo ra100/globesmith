@@ -1,33 +1,33 @@
-# Planet Gen Blender add-on
+# GlobeSmith Blender add-on
 
-Download `planet-gen-blender-*.zip` from the
-[Releases page](https://github.com/ra100/planet-gen/releases/latest) and install
+Download `globesmith-blender-*.zip` from the
+[Releases page](https://github.com/ra100/globesmith/releases/latest) and install
 it in Blender 4.2+ with Edit > Preferences > Get Extensions > Install from Disk
 (Blender 4.1: the `-legacy.zip` under Add-ons > Install). From a checkout, zip
 this folder's contents, or symlink it into Blender's `scripts/addons/` as
-`planetgen_addon`. The panel is under **View3D > Sidebar > Planet Gen**.
+`globesmith_addon`. The panel is under **View3D > Sidebar > GlobeSmith**.
 
 ## Live planet
 
-1. Start Planet Gen on the same computer.
-2. In the Planet Gen panel, press **Connect**.
+1. Start GlobeSmith on the same computer.
+2. In the GlobeSmith panel, press **Connect**.
 
-The planet and a cloud shell appear in the collection `Planet Gen Live`, and follow
+The planet and a cloud shell appear in the collection `GlobeSmith Live`, and follow
 every change made in the app. The app's window can be hidden meanwhile. On planets
 without weather clouds, like MARS, MOON and JUPITER, the cloud shell is hidden.
 Material Preview and Rendered viewports show the maps; Solid does not.
 
 - **1K / 2K / 4K** is the height of the maps. Larger maps take longer after every
   change.
-- Move, turn and scale `Planet Gen Planet` as you like, or give it another material:
+- Move, turn and scale `GlobeSmith Planet` as you like, or give it another material:
   new maps change only the images. The clouds go with it. Deleted objects come back
   with the next maps.
 - During a render nothing changes, and the app leaves the GPU alone. New maps follow
   after it.
 - The maps are packed into the .blend file, so the planet stays when the app is closed
   or the file is opened elsewhere. An opened file does not connect by itself.
-- The settings of the planet are in the custom property `planetgen_planet` of
-  `Planet Gen Planet`: the content of a planet file, which the app can load.
+- The settings of the planet are in the custom property `globesmith_planet` of
+  `GlobeSmith Planet`: the content of a planet file, which the app can load.
 
 ### The app's look in the viewport
 
@@ -71,7 +71,7 @@ dims what the camera leaves out of its square picture.
   turning or scaling the planet in Blender counts too.
 - The camera stays above the air: a lower one is lifted. Lens shift and depth of field are
   left out, and panoramic cameras are drawn with their ordinary lens.
-- The app lights the planet from where `Planet Gen Sun` stands, also if you turned it.
+- The app lights the planet from where `GlobeSmith Sun` stands, also if you turned it.
 
 ### Final render
 
@@ -94,7 +94,7 @@ Other objects, lights and materials can change freely.
 From the back, the compositor stacks: the sky; the sun; your objects behind the planet; the
 air, which dims and colors all of these; the planet; and your objects in front. So a moon
 can rise from behind the planet through its red air. Add glare after the group
-`Planet Gen Layers`, not before it.
+`GlobeSmith Layers`, not before it.
 
 | File | Content |
 |------|---------|
@@ -117,10 +117,10 @@ can rise from behind the planet through its red air. Add glare after the group
 The planet lights your scene in Cycles, with light that bounces off its ground and
 clouds, reflections, city lights and lava.
 
-- `Planet Gen Sun` has the direction, color and size of the app's star. It follows
+- `GlobeSmith Sun` has the direction, color and size of the app's star. It follows
   when you turn the planet in the app, and the air follows the lamp, so you can also
   turn the lamp by hand until the app's light changes again. Its strength stays yours.
-- `Planet Gen Air` adds the atmosphere's color: the blue edge by day, the red one at
+- `GlobeSmith Air` adds the atmosphere's color: the blue edge by day, the red one at
   dusk, the haze of TITAN. It is made for cameras and objects above the air. EEVEE
   shows it only roughly.
 - **Camera Sees** sets what the camera gets: **Planet**; **Light**, where the planet
@@ -138,12 +138,12 @@ The planet has a radius of 1, so a camera close to it needs a small Clip Start, 
 as 0.001.
 
 The app listens on this computer only, and the add-on proves itself with a key from a
-file that only your user can read (`~/.cache/planet-gen/blender-link.json`, on Windows
-`%LOCALAPPDATA%\planet-gen`). One Blender can be connected at a time.
+file that only your user can read (`~/.cache/globesmith/blender-link.json`, on Windows
+`%LOCALAPPDATA%\globesmith`). One Blender can be connected at a time.
 
 ## Cloud bridge
 
-Planet Gen decides *where* clouds are from its weather solver (land, sea,
+GlobeSmith decides *where* clouds are from its weather solver (land, sea,
 temperature, pressure, wind, terrain lift). `cloud_density.exr` carries that
 placement, but at any export size it is too soft at close range. The bridge keeps
 the solver's clouds and adds detail at render time by *edge erosion*: inverted
@@ -174,7 +174,7 @@ Driver maps are equirectangular at weather resolution (1536 x 768 for faces of
 
 1. **Import Planet** and pick the export folder.
 2. Select the cloud shell (a sphere slightly larger than the planet) and press
-   **Drive Clouds**. It builds the `PlanetGen Billow Clouds` material.
+   **Drive Clouds**. It builds the `GlobeSmith Billow Clouds` material.
 3. Optionally select the planet and press **Aligned Surface** to put the
    exported albedo on it in the same frame, so clouds sit over the right land.
 
@@ -213,7 +213,7 @@ sampled with cubic interpolation: magnified in a close-up, linear
 interpolation drew the texel grid into every cloud edge.
 
 The group also outputs the eroded `Density`. The sampler group
-(`PlanetGen Driver Sampler`) exposes density, wind and, when the opt-in maps
+(`GlobeSmith Driver Sampler`) exposes density, wind and, when the opt-in maps
 were exported, the cloud families and climate fields for custom node work.
 
 ### Frame

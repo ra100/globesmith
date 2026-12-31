@@ -33,7 +33,7 @@ _receiving = False
 
 
 def _values():
-    return getattr(bpy.context.window_manager, "planetgen_settings", None)
+    return getattr(bpy.context.window_manager, "globesmith_settings", None)
 
 
 def _note(field):
@@ -92,9 +92,9 @@ def offer(offered):
                     options={"SKIP_SAVE"},
                     update=_note(control["field"]),
                 )
-    _group = type("PLANETGEN_PG_settings", (bpy.types.PropertyGroup,), {"__annotations__": properties})
+    _group = type("GLOBESMITH_PG_settings", (bpy.types.PropertyGroup,), {"__annotations__": properties})
     bpy.utils.register_class(_group)
-    bpy.types.WindowManager.planetgen_settings = PointerProperty(type=_group)
+    bpy.types.WindowManager.globesmith_settings = PointerProperty(type=_group)
     _offered = offered
 
 
@@ -103,7 +103,7 @@ def withdraw():
     _changes.clear()
     _requests.clear()
     if _group is not None:
-        del bpy.types.WindowManager.planetgen_settings
+        del bpy.types.WindowManager.globesmith_settings
         bpy.utils.unregister_class(_group)
     _offered = _group = _state = None
 
@@ -149,9 +149,9 @@ def take_message(number):
 
 # ============ Panel ============
 
-class PLANETGEN_OT_preset(bpy.types.Operator):
+class GLOBESMITH_OT_preset(bpy.types.Operator):
     """Turn the planet into this one, in the app too"""
-    bl_idname = "planetgen.preset"
+    bl_idname = "globesmith.preset"
     bl_label = "Preset"
     bl_options = {"INTERNAL"}
 
@@ -164,9 +164,9 @@ class PLANETGEN_OT_preset(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_history(bpy.types.Operator):
+class GLOBESMITH_OT_history(bpy.types.Operator):
     """Go one step back or forward in the planet's history, as in the app. Blender's own Undo does not change the planet"""
-    bl_idname = "planetgen.history"
+    bl_idname = "globesmith.history"
     bl_label = "Planet Undo / Redo"
     bl_options = {"INTERNAL"}
 
@@ -177,9 +177,9 @@ class PLANETGEN_OT_history(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_OT_random_seed(bpy.types.Operator):
+class GLOBESMITH_OT_random_seed(bpy.types.Operator):
     """New random planet"""
-    bl_idname = "planetgen.random_seed"
+    bl_idname = "globesmith.random_seed"
     bl_label = "Random Seed"
     bl_options = {"INTERNAL"}
 
@@ -193,13 +193,13 @@ class PLANETGEN_OT_random_seed(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PLANETGEN_MT_presets(bpy.types.Menu):
-    bl_idname = "PLANETGEN_MT_presets"
+class GLOBESMITH_MT_presets(bpy.types.Menu):
+    bl_idname = "GLOBESMITH_MT_presets"
     bl_label = "Presets"
 
     def draw(self, _context):
         for name in _offered["presets"] if _offered else ():
-            self.layout.operator("planetgen.preset", text=name, translate=False).preset = name
+            self.layout.operator("globesmith.preset", text=name, translate=False).preset = name
 
 
 def _draw_control(layout, values, control):
@@ -218,12 +218,12 @@ def _draw_control(layout, values, control):
     row.prop(values, field + AUTO, toggle=True)
 
 
-class PLANETGEN_PT_settings(bpy.types.Panel):
+class GLOBESMITH_PT_settings(bpy.types.Panel):
     bl_label = "Planet Settings"
-    bl_idname = "PLANETGEN_PT_settings"
+    bl_idname = "GLOBESMITH_PT_settings"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Planet Gen"
+    bl_category = "GlobeSmith"
     bl_order = 1
 
     @classmethod
@@ -233,15 +233,15 @@ class PLANETGEN_PT_settings(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         values = _values()
-        advanced = context.window_manager.planetgen_advanced
+        advanced = context.window_manager.globesmith_advanced
         row = layout.row(align=True)
-        row.menu("PLANETGEN_MT_presets")
-        row.operator("planetgen.history", text="", icon="LOOP_BACK").steps = -1
-        row.operator("planetgen.history", text="", icon="LOOP_FORWARDS").steps = 1
+        row.menu("GLOBESMITH_MT_presets")
+        row.operator("globesmith.history", text="", icon="LOOP_BACK").steps = -1
+        row.operator("globesmith.history", text="", icon="LOOP_FORWARDS").steps = 1
         row = layout.row(align=True)
         row.prop(values, "seed")
-        row.operator("planetgen.random_seed", text="", icon="FILE_REFRESH").field = "seed"
-        layout.prop(context.window_manager, "planetgen_advanced")
+        row.operator("globesmith.random_seed", text="", icon="FILE_REFRESH").field = "seed"
+        layout.prop(context.window_manager, "globesmith_advanced")
         for index, section in enumerate(_offered["sections"]):
             shown = [control for control in section["controls"] if advanced or not control["advanced"]]
             if not shown:
@@ -264,28 +264,28 @@ class PLANETGEN_PT_settings(bpy.types.Panel):
             if section["title"] == "Clouds":
                 row = column.row(align=True)
                 row.prop(values, "cloud_seed")
-                row.operator("planetgen.random_seed", text="", icon="FILE_REFRESH").field = "cloud_seed"
+                row.operator("globesmith.random_seed", text="", icon="FILE_REFRESH").field = "cloud_seed"
 
 
 classes = (
-    PLANETGEN_OT_preset,
-    PLANETGEN_OT_history,
-    PLANETGEN_OT_random_seed,
-    PLANETGEN_MT_presets,
-    PLANETGEN_PT_settings,
+    GLOBESMITH_OT_preset,
+    GLOBESMITH_OT_history,
+    GLOBESMITH_OT_random_seed,
+    GLOBESMITH_MT_presets,
+    GLOBESMITH_PT_settings,
 )
 
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.types.WindowManager.planetgen_advanced = BoolProperty(
+    bpy.types.WindowManager.globesmith_advanced = BoolProperty(
         name="Advanced", description="Show all settings of the planet"
     )
 
 
 def unregister():
     withdraw()
-    del bpy.types.WindowManager.planetgen_advanced
+    del bpy.types.WindowManager.globesmith_advanced
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

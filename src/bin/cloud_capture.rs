@@ -1,5 +1,5 @@
-use planet_gen::task::Pacer;
-use planet_gen::{
+use globesmith::task::Pacer;
+use globesmith::{
     cloud_synthesis::{DEFAULT_STORM_INTENSITY, weather_systems_with_storms},
     export::render_cloud_columns_equirect,
     gpu::GpuContext,
@@ -254,12 +254,12 @@ fn file_planet(gpu: &GpuContext, path: &str) -> Planet {
     let derived = scene::derived(&file);
     let ocean_level = scene::sea_level(&derived, file.water_loss);
     let terrain_ocean_level = scene::terrain_sea_level(&derived, file.water_loss);
-    let plates = planet_gen::tectonic_history::planet_records(
+    let plates = globesmith::tectonic_history::planet_records(
         &scene::plate_params(&file, &derived),
         file.mantle_flow,
         file.geologic_time_myr,
     );
-    let res = planet_gen::preview::DEFAULT_PREVIEW_SIZE;
+    let res = globesmith::preview::DEFAULT_PREVIEW_SIZE;
     let mut terrain = TerrainComputePipeline::new(gpu).generate_params(
         gpu,
         &plates,
@@ -346,9 +346,9 @@ struct Job {
 
 struct Capture<'a> {
     gpu: &'a GpuContext,
-    terrain: &'a planet_gen::terrain_compute::TectonicTerrain,
-    dynamics: &'a planet_gen::terrain_compute::DynamicsTextures,
-    weather: &'a planet_gen::weather::WeatherTextures,
+    terrain: &'a globesmith::terrain_compute::TectonicTerrain,
+    dynamics: &'a globesmith::terrain_compute::DynamicsTextures,
+    weather: &'a globesmith::weather::WeatherTextures,
     snapshot: WeatherSnapshot,
     ocean_level: f32,
     thin_lift: f32,
@@ -459,7 +459,7 @@ impl Capture<'_> {
     }
 }
 
-fn terrain_height(terrain: &planet_gen::terrain_compute::TectonicTerrain, d: [f32; 3]) -> f32 {
+fn terrain_height(terrain: &globesmith::terrain_compute::TectonicTerrain, d: [f32; 3]) -> f32 {
     let [dx, dy, dz] = d;
     let (ax, ay, az) = (dx.abs(), dy.abs(), dz.abs());
     let (face, s, t) = if ax >= ay && ax >= az {

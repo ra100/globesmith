@@ -7,7 +7,7 @@ topic: terrain-diffusion-integration
 
 ## Problem Frame
 
-Planet Gen's procedural terrain is spherical, deterministic, and the only product source. Terrain Diffusion remains a planar upstream workflow with no verified cubemap, pole, or native Rust-runtime path. The immediate task is one bounded local harness that rejects invalid canonical cubemap artifacts and compares them to a fixed procedural control without modifying the app.
+GlobeSmith's procedural terrain is spherical, deterministic, and the only product source. Terrain Diffusion remains a planar upstream workflow with no verified cubemap, pole, or native Rust-runtime path. The immediate task is one bounded local harness that rejects invalid canonical cubemap artifacts and compares them to a fixed procedural control without modifying the app.
 
 Research basis: [Terrain Diffusion Integration Research](../research/terrain-diffusion-integration.md).
 

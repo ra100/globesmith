@@ -3,15 +3,15 @@ title: "feat: Blender cloud bridge"
 type: feat
 status: completed
 date: 2026-10-12
-origin: "User request: combine the procedural cloud detail of planet3-Planet-Shader-v10.blend with Planet Gen's land/heat/sea-driven cloud placement, without a 16K export"
+origin: "User request: combine the procedural cloud detail of planet3-Planet-Shader-v10.blend with GlobeSmith's land/heat/sea-driven cloud placement, without a 16K export"
 ---
 
 # Blender cloud bridge — implementation plan
 
-Planet Gen's weather solver owns cloud placement; its detail only reaches close-range
+GlobeSmith's weather solver owns cloud placement; its detail only reaches close-range
 sharpness through a full-size `clouds.exr`. The v10 Blender shader has
 resolution-independent procedural detail but places clouds with a noise hole mask.
-The bridge splits the work: Planet Gen exports low-frequency driver maps, Blender
+The bridge splits the work: GlobeSmith exports low-frequency driver maps, Blender
 keeps the procedural detail and takes placement from the drivers.
 
 ## U1: Driver map export
@@ -28,7 +28,7 @@ keeps the procedural detail and takes placement from the drivers.
 ## U2: Blender bridge
 
 - `blender_addon/cloud_bridge.py`: equirect UV group, driver sampler group, the v10
-  cloud recipe rebuilt as `PlanetGen Driven Clouds` with Drive Strength (0 = v10
+  cloud recipe rebuilt as `GlobeSmith Driven Clouds` with Drive Strength (0 = v10
   exactly), coverage-driven mask and fill, wind streaks, top-height bump.
 - Add-on operators **Drive Clouds** and **Aligned Surface**; headless CLI.
 

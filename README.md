@@ -1,7 +1,7 @@
-# Planet Gen
+# GlobeSmith
 
 <p align="center">
-  <img src="assets/planet-gen-icon.png" width="96" alt="Planet Gen app icon">
+  <img src="assets/globesmith-icon.png" width="96" alt="GlobeSmith app icon">
 </p>
 
 GPU-accelerated procedural planet generator for VFX. Produces physically plausible planets, from cratered moons and Earth-like worlds to ringed gas giants, with plate tectonics, terrain, biomes, climate, weather-driven clouds, and oceans from a handful of input parameters, and exports them as equirectangular textures up to 16K.
@@ -9,23 +9,23 @@ GPU-accelerated procedural planet generator for VFX. Produces physically plausib
 Built with Rust, wgpu (WebGPU), and egui.
 
 <p align="center">
-  <img src="docs/images/earth.png" width="900" alt="Planet Gen: Earth-like terrestrial planet with plate tectonics, biomes, clouds, and atmosphere in the real-time preview">
+  <img src="docs/images/earth.png" width="900" alt="GlobeSmith: Earth-like terrestrial planet with plate tectonics, biomes, clouds, and atmosphere in the real-time preview">
 </p>
 
 ## Try it in your browser
 
-**<https://ra100.github.io/planet-gen/>** runs the app without installing anything. It needs a browser with WebGPU: current Chrome or Edge, Safari 26 or newer, or Firefox on Windows and Apple Silicon Macs. Exports go up to 2K there; use the desktop app for 4K to 16K. Details: [docs/WEB.md](docs/WEB.md).
+**<https://ra100.github.io/globesmith/>** runs the app without installing anything. It needs a browser with WebGPU: current Chrome or Edge, Safari 26 or newer, or Firefox on Windows and Apple Silicon Macs. Exports go up to 2K there; use the desktop app for 4K to 16K. Details: [docs/WEB.md](docs/WEB.md).
 
 ## Download
 
-Grab the latest build from the [Releases page](https://github.com/ra100/planet-gen/releases/latest). Nothing else needs to be installed. The macOS files can arrive later than the others, and a release may lack one of them.
+Grab the latest build from the [Releases page](https://github.com/ra100/globesmith/releases/latest). Nothing else needs to be installed. The macOS files can arrive later than the others, and a release may lack one of them. Files of version 0.8.0 and older are named `planet-gen-*`, the app's former name.
 
 | Platform | File | How to run |
 | --- | --- | --- |
-| Windows 10/11 (x64) | `planet-gen-*-windows-x86_64.zip` | Unzip anywhere and run `planet-gen.exe` |
-| macOS 11+ | `planet-gen-*-macos-arm64.dmg` (Apple Silicon) or `planet-gen-*-macos-x86_64.dmg` (Intel) | Drag **Planet Gen** to Applications. The app is not notarized yet, so the first time right-click it and choose **Open** |
-| Linux (glibc 2.35+, e.g. Ubuntu 22.04+) | `planet-gen-*-linux-x86_64.tar.gz` or `planet-gen-*-linux-arm64.tar.gz` | Extract and run `./planet-gen`, or `./install.sh` to add it to your application menu |
-| Blender 4.2+ | `planet-gen-blender-*.zip` | See [Blender add-on](#blender-add-on) |
+| Windows 10/11 (x64) | `globesmith-*-windows-x86_64.zip` | Unzip anywhere and run `globesmith.exe` |
+| macOS 11+ | `globesmith-*-macos-arm64.dmg` (Apple Silicon) or `globesmith-*-macos-x86_64.dmg` (Intel) | Drag **GlobeSmith** to Applications. The app is not notarized yet, so the first time right-click it and choose **Open** |
+| Linux (glibc 2.35+, e.g. Ubuntu 22.04+) | `globesmith-*-linux-x86_64.tar.gz` or `globesmith-*-linux-arm64.tar.gz` | Extract and run `./globesmith`, or `./install.sh` to add it to your application menu |
+| Blender 4.2+ | `globesmith-blender-*.zip` | See [Blender add-on](#blender-add-on) |
 
 You need a GPU with Vulkan, Metal, or DX12 support (most GPUs from 2018 onward). 8K and 16K exports need a lot of memory; see [Export](#export).
 
@@ -241,7 +241,7 @@ The full list, advanced controls included:
 
 **Undo:** UNDO and REDO in the top bar step through planet settings. A slider drag is one step, and turning or zooming the planet is none. Opening a file starts a new history.
 
-**Opening:** use LOAD, drop a planet file onto the window (on Linux this needs X11; Wayland windows do not receive drops yet), or start the app with one: `planet-gen my_planet.json`.
+**Opening:** use LOAD, drop a planet file onto the window (on Linux this needs X11; Wayland windows do not receive drops yet), or start the app with one: `globesmith my_planet.json`.
 
 **Sharing:** COPY LINK puts a link on the clipboard that opens the planet, as you see it, in the browser version. The settings are in the link itself; nothing is uploaded.
 
@@ -278,11 +278,11 @@ Export resolution denotes image height: **16K** writes 32,768 × 16,384 pixels. 
 
 ### Blender add-on
 
-Download `planet-gen-blender-*.zip` from the [Releases page](https://github.com/ra100/planet-gen/releases/latest):
+Download `globesmith-blender-*.zip` from the [Releases page](https://github.com/ra100/globesmith/releases/latest):
 
-1. **Blender 4.2 or newer:** Edit > Preferences > Get Extensions > ⌄ menu > Install from Disk, and pick the zip. **Blender 4.1:** use `planet-gen-blender-*-legacy.zip` under Edit > Preferences > Add-ons > Install.
-2. Enable "Planet Gen Importer" if it is not enabled already.
-3. **Live planet:** with the app running on the same computer, open the 3D Viewport sidebar (N panel) > Planet Gen tab and press **Connect**. The planet and its clouds appear and follow every change in the app, and Planet Settings below changes the planet from Blender. In Blender 5.3 or newer, the viewport shows it as the app does. **App View** lets the app look through the scene's camera, and **Final Render** draws the planet for your shot. Not in the browser version.
+1. **Blender 4.2 or newer:** Edit > Preferences > Get Extensions > ⌄ menu > Install from Disk, and pick the zip. **Blender 4.1:** use `globesmith-blender-*-legacy.zip` under Edit > Preferences > Add-ons > Install.
+2. Enable "GlobeSmith Importer" if it is not enabled already.
+3. **Live planet:** with the app running on the same computer, open the 3D Viewport sidebar (N panel) > GlobeSmith tab and press **Connect**. The planet and its clouds appear and follow every change in the app, and Planet Settings below changes the planet from Blender. In Blender 5.3 or newer, the viewport shows it as the app does. **App View** lets the app look through the scene's camera, and **Final Render** draws the planet for your shot. Not in the browser version.
 4. **Exported folder:** in the same tab, "Import Planet" then "Create Planet".
 5. For clouds of an exported folder, select a shell sphere and press "Drive Clouds"; "Aligned Surface" puts the albedo on the planet in the same frame.
 
@@ -306,7 +306,7 @@ Download `planet-gen-blender-*.zip` from the [Releases page](https://github.com/
   <img src="docs/images/blender-long-shot.jpg" width="960" alt="Four frames of one shot: a small planet, the planet filling the picture, a ship in low orbit, and the ship from close by">
 </p>
 
-From a source checkout, zip the folder yourself: `cd blender_addon && zip -r ../planet_gen_blender.zip .`
+From a source checkout, zip the folder yourself: `cd blender_addon && zip -r ../globesmith_blender.zip .`
 
 See [blender_addon/README.md](blender_addon/README.md) for the live link, the cloud bridge's controls and headless use.
 
@@ -427,15 +427,15 @@ See [Plans.md](Plans.md) for the full implementation plan.
 ## Troubleshooting
 
 - **The app does not start or shows a GPU error.** Update your graphics driver. On Linux, install your distribution's Vulkan driver (`mesa-vulkan-drivers` on Debian/Ubuntu). Run from a terminal with `RUST_LOG=info` to see which GPU was picked.
-- **macOS says the app "cannot be opened".** Right-click Planet Gen in Applications and choose Open, or run `xattr -dr com.apple.quarantine "/Applications/Planet Gen.app"`.
+- **macOS says the app "cannot be opened".** Right-click GlobeSmith in Applications and choose Open, or run `xattr -dr com.apple.quarantine "/Applications/GlobeSmith.app"`.
 - **Windows SmartScreen warns about an unknown publisher.** The build is not code-signed yet; choose More info > Run anyway.
 - **8K or 16K export runs out of memory.** 16K needs up to 12 GiB of working memory; try 8K or close other GPU-heavy apps.
 
-Bug reports and ideas are welcome in [Issues](https://github.com/ra100/planet-gen/issues); see [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports and ideas are welcome in [Issues](https://github.com/ra100/globesmith/issues); see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 
-Planet Gen is built on published research, from crater counts to cloud lighting.
+GlobeSmith is built on published research, from crater counts to cloud lighting.
 [CREDITS.md](CREDITS.md) lists the papers and projects, and what each one is used for.
 
 ## License

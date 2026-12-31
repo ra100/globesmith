@@ -54,7 +54,7 @@ The planet currently looks like a pristine wilderness. For sci-fi renders, habit
   **Approach:**
   - Replace `_pad3: [f32; 3]` with `night_lights: f32, _pad3: [f32; 2]`
   - Add matching field to WGSL Uniforms struct
-  - Add `night_lights: f32` to PlanetGenApp (default 0.0)
+  - Add `night_lights: f32` to GlobeSmithApp (default 0.0)
   - Slider 0.0–1.0 labeled "Development" in a new section after Clouds, with tooltip
 
   **Patterns to follow:**
