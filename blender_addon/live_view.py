@@ -69,7 +69,7 @@ void main() {
     vec2 outward = vec2(dFdx(height), dFdy(height));
     float pixel = length(outward);
     vec2 at = place;
-    if (pixel > 0.0 && abs(height - 1.0 - 2.0 * pixel) < 2.5 * pixel) {
+    if (pixel > 0.0 && abs(height - 1.0 - pixel) < 3.5 * pixel) {
         vec2 inward = -2.0 * outward / pixel;
         at += inward.x * dFdx(place) + inward.y * dFdy(place);
     }
