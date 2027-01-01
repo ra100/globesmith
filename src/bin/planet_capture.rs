@@ -4,7 +4,7 @@
 //!
 //! cargo run --release --bin planet_capture -- OUT_DIR [--preset NAME]... [--file PLANET.json]...
 //!     [--size 768] [--res 768] [--seed N] [--set FIELD=JSON]... [--terrain-only]
-//!     [--export FACE_RES] [--time FRAMES] [--view FIELDS_JSON]...
+//!     [--detail] [--export FACE_RES] [--time FRAMES] [--view FIELDS_JSON]...
 //!
 //! Writes per planet: `NAME-globe.png` (the file's own light), `NAME-full.png`
 //! (zero phase, four longitudes), `NAME-terminator.png` (low sun),
@@ -40,7 +40,8 @@ use globesmith::{
     preview::{PreviewRenderer, PreviewUniforms},
     rivers::MeshCache,
     scene,
-    terrain_compute::TectonicTerrain,
+    terrain_compute::{TectonicTerrain, TerrainComputePipeline},
+    terrain_detail::{DetailView, TerrainDetail},
     turntable::{Turntable, spin_view},
     weather::DEFAULT_WEATHER_RESOLUTION,
 };
@@ -174,6 +175,64 @@ fn percentile(sorted: &[f32], p: f64) -> f32 {
     sorted[((sorted.len() - 1) as f64 * p).round() as usize]
 }
 
+/// Renders one still, growing the terrain tiles for its view first when
+/// `detail` is set — the way the app sharpens a close view.
+fn render_still(
+    gpu: &GpuContext,
+    renderer: &mut PreviewRenderer,
+    detail: &mut Option<TerrainDetail>,
+    uniforms: &PreviewUniforms,
+    terrain_view: &wgpu::TextureView,
+    wind: &wgpu::TextureView,
+    clouds: (&wgpu::TextureView, &wgpu::TextureView),
+    size: u32,
+) -> Vec<u8> {
+    if let Some(detail) = detail.as_mut() {
+        let view = DetailView::new(uniforms, size);
+        loop {
+            detail.update(gpu, view);
+            if !detail.is_busy() {
+                break;
+            }
+            gpu.device
+                .poll(wgpu::PollType::Wait {
+                    submission_index: None,
+                    timeout: None,
+                })
+                .expect("wait for terrain tiles");
+        }
+        renderer.set_detail(detail.bindings());
+    }
+    renderer.render(gpu, uniforms, terrain_view, Some(wind), Some(clouds), size)
+}
+
+/// Uploads the storm controls of `view` (over the weather solved for
+/// `file`) to the renderer.
+fn upload_systems(
+    gpu: &GpuContext,
+    renderer: &PreviewRenderer,
+    name: &str,
+    file: &PlanetFile,
+    terrain: &TectonicTerrain,
+    view: &PlanetFile,
+) {
+    let systems = weather_systems(
+        &PlanetFile {
+            storm_count: view.storm_count,
+            storm_size: view.storm_size,
+            cloud_synthesis: view.cloud_synthesis,
+            storm_intensity: view.storm_intensity,
+            ..file.clone()
+        },
+        terrain,
+    );
+    println!(
+        "{name}: {} tropical cyclones",
+        systems.tropical_cyclones().count()
+    );
+    renderer.upload_cloud_synthesis(gpu, &systems);
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "the command line's options are passed on as they are"
@@ -190,6 +249,7 @@ fn capture(
     views: &[serde_json::Value],
     sequence: u32,
     morph: Option<&str>,
+    detail: bool,
 ) {
     let derived = scene::derived(file);
     println!(
@@ -239,24 +299,6 @@ fn capture(
     renderer.upload_plates(gpu, &ground.plates, warp_seed, warp_strength);
     renderer.upload_rivers(gpu, ground.rivers.as_ref());
     let terrain_view = renderer.upload_terrain(gpu, terrain);
-    // The storm controls count too, over the weather solved for `file`.
-    let upload_systems = |view: &PlanetFile| {
-        let systems = weather_systems(
-            &PlanetFile {
-                storm_count: view.storm_count,
-                storm_size: view.storm_size,
-                cloud_synthesis: view.cloud_synthesis,
-                storm_intensity: view.storm_intensity,
-                ..file.clone()
-            },
-            terrain,
-        );
-        println!(
-            "{name}: {} tropical cyclones",
-            systems.tropical_cyclones().count()
-        );
-        renderer.upload_cloud_synthesis(gpu, &systems);
-    };
 
     if sequence > 0 {
         let morph_path = morph.expect("--sequence needs --morph PLANET.json");
@@ -321,7 +363,7 @@ fn capture(
         );
         return;
     }
-    upload_systems(file);
+    upload_systems(gpu, &renderer, name, file, terrain, file);
     let Weather {
         snapshot,
         wind,
@@ -335,30 +377,6 @@ fn capture(
         view_mode: 0,
         ..base
     };
-    let render = |u: &PreviewUniforms| {
-        renderer.render(
-            gpu,
-            u,
-            &terrain_view,
-            Some(&wind.wind_continentality),
-            Some((&clouds.mass, &clouds.geometry)),
-            size,
-        )
-    };
-    if !views.is_empty() {
-        for (index, fields) in views.iter().enumerate() {
-            let fields = fields.as_object().expect("--view is a JSON object");
-            let view = with_fields(file, fields.iter());
-            let uniforms = scene::preview_uniforms(&view, &scene::derived(&view), Some(snapshot));
-            upload_systems(&view);
-            save(
-                &format!("{out}/{name}-view{}.png", index + 1),
-                size,
-                &render(&uniforms),
-            );
-        }
-        return;
-    }
     if timed_frames > 0 {
         let median = |view: &dyn Fn(f32) -> PreviewUniforms| {
             let mut times: Vec<f64> = (0..=timed_frames)
@@ -402,15 +420,60 @@ fn capture(
             );
         }
     }
+    let mut detail = if detail {
+        let mut detail = TerrainDetail::new(gpu, TerrainComputePipeline::new(gpu));
+        detail.set_terrain(
+            gpu,
+            &ground.plates,
+            scene::terrain_params(file, &derived),
+            terrain.resolution,
+            scene::terrain_sea_level(&derived, file.water_loss),
+        );
+        detail.set_carving(gpu, ground.raw.as_ref(), terrain);
+        Some(detail)
+    } else {
+        None
+    };
+    // With `--detail` the stills carry the terrain tiles the app grows
+    // under a close view, so close-ups reproduce what the app shows.
+    // The `--time` timings above keep the coarse terrain they measure.
+    macro_rules! render {
+        ($u:expr) => {
+            render_still(
+                gpu,
+                &mut renderer,
+                &mut detail,
+                $u,
+                &terrain_view,
+                &wind.wind_continentality,
+                (&clouds.mass, &clouds.geometry),
+                size,
+            )
+        };
+    }
+    if !views.is_empty() {
+        for (index, fields) in views.iter().enumerate() {
+            let fields = fields.as_object().expect("--view is a JSON object");
+            let view = with_fields(file, fields.iter());
+            let uniforms = scene::preview_uniforms(&view, &scene::derived(&view), Some(snapshot));
+            upload_systems(gpu, &renderer, name, file, terrain, &view);
+            save(
+                &format!("{out}/{name}-view{}.png", index + 1),
+                size,
+                &render!(&uniforms),
+            );
+        }
+        return;
+    }
     let front = rotation_y(0.0);
     let path = |view: &str| format!("{out}/{name}-{view}.png");
 
-    save(&path("globe"), size, &render(&with_view(&base, front)));
+    save(&path("globe"), size, &render!(&with_view(&base, front)));
     let full = PreviewUniforms {
         light_dir: light(std::f32::consts::FRAC_PI_2, 0.0),
         ..base
     };
-    let tiles = [0.0, 90.0, 180.0, 270.0].map(|lon| render(&with_view(&full, rotation_y(lon))));
+    let tiles = [0.0, 90.0, 180.0, 270.0].map(|lon| render!(&with_view(&full, rotation_y(lon))));
     let full_montage = montage(&tiles, size);
     image::save_buffer(
         path("full"),
@@ -428,12 +491,12 @@ fn capture(
     save(
         &path("terminator"),
         size,
-        &render(&with_view(&low_sun, front)),
+        &render!(&with_view(&low_sun, front)),
     );
     save(
         &path("closeup"),
         size,
-        &render(&with_view(
+        &render!(&with_view(
             &PreviewUniforms {
                 zoom: 4.0,
                 pan_x: -0.35,
@@ -443,7 +506,7 @@ fn capture(
             front,
         )),
     );
-    let albedo = render(&with_view(
+    let albedo = render!(&with_view(
         &PreviewUniforms {
             view_mode: 19,
             ..base
@@ -451,7 +514,7 @@ fn capture(
         front,
     ));
     save(&path("albedo"), size, &albedo);
-    let geology = render(&with_view(
+    let geology = render!(&with_view(
         &PreviewUniforms {
             view_mode: 22,
             ..base
@@ -462,7 +525,7 @@ fn capture(
     save(
         &path("height"),
         size,
-        &render(&with_view(
+        &render!(&with_view(
             &PreviewUniforms {
                 view_mode: 1,
                 ..base
@@ -640,7 +703,7 @@ fn main() {
         .expect(
             "planet_capture OUT_DIR [--preset NAME]... [--file PLANET.json]... [--size 768] \
              [--res 768] [--seed N] [--set FIELD=JSON]... [--terrain-only] [--export FACE_RES] \
-             [--time FRAMES] [--view FIELDS_JSON]... [--save-planet FILE] \
+             [--detail] [--time FRAMES] [--view FIELDS_JSON]... [--save-planet FILE] \
              [--sequence FRAMES --morph PLANET.json]...",
         )
         .clone();
@@ -658,6 +721,7 @@ fn main() {
     let timed_frames: u32 = value("--time").map_or(0, |v| v.parse().expect("--time is a u32"));
     let export_resolution: Option<u32> =
         value("--export").map(|v| v.parse().expect("--export is a u32"));
+    let detail = args.iter().any(|arg| arg == "--detail");
     let save_planet = value("--save-planet");
     let sequence: u32 = value("--sequence").map_or(0, |v| v.parse().expect("--sequence is a u32"));
     let morph = value("--morph");
@@ -747,6 +811,7 @@ fn main() {
                 &views,
                 sequence,
                 morph.as_deref(),
+                detail,
             );
         }
     }
