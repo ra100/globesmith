@@ -177,6 +177,10 @@ fn percentile(sorted: &[f32], p: f64) -> f32 {
 
 /// Renders one still, growing the terrain tiles for its view first when
 /// `detail` is set — the way the app sharpens a close view.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a still's inputs are passed on as they are"
+)]
 fn render_still(
     gpu: &GpuContext,
     renderer: &mut PreviewRenderer,
