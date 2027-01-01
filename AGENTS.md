@@ -41,6 +41,24 @@ rtk pip list            rtk pnpm install        rtk npm run <script>
 - `rtk proxy <cmd>` runs command without filtering but tracks usage
 <!-- /headroom:rtk-instructions -->
 
+## Before committing (required)
+
+CI's `check-format` job runs `cargo fmt -- --check` and
+`cargo clippy --all-targets -- -D warnings`; a failure there blocks the PR.
+Before every commit, run all of these on the changed code and fix what they
+report — do not commit around them:
+
+```bash
+cargo fmt --all                  # then confirm: cargo fmt -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --lib -- <related test names>   # tests touching the change;
+                                            # full suite when the change is broad
+```
+
+If a check fails for a pre-existing reason unrelated to the change (e.g. a
+known rustc ICE), say so explicitly in the commit message or PR instead of
+silently skipping it.
+
 <!-- trail:start -->
 ## Trail — repo context graph
 
