@@ -1,5 +1,7 @@
 # GlobeSmith
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/D4I523F8EW)
+
 <p align="center">
   <img src="assets/globesmith-icon.png" width="96" alt="GlobeSmith app icon">
 </p>
