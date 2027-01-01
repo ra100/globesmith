@@ -2042,14 +2042,11 @@ const STEEPEST_RELIEF: f32 = 1.2;
 // Slopes that carry the light and shade seen from orbit are a few hundred
 // metres long, far finer than the height map.
 const LIT_RELIEF_KM: f32 = 0.25;
-// Whole mountain ranges, in steps of the finest slope.
-const RANGE_STEPS: f32 = 4.0;
 // Share of the unresolved relief on ground at sea level.
 const PLAINS_RELIEF: f32 = 0.35;
-// Turns of 15 and 45 degrees keep the slope samples off the lines of the
-// height map and spread them over twelve directions.
+// A turn of 15 degrees keeps the slope samples off the lines of the
+// height map.
 const FINE_RING: vec2<f32> = vec2<f32>(0.9659258, 0.2588190);
-const RANGE_RING: vec2<f32> = vec2<f32>(0.7071068, 0.7071068);
 
 // Eroded land is rough at every scale: over a distance d its height changes by
 // about d^0.5 (Hurst exponent 0.5), so slopes grow as d^-0.5 when the ruler
@@ -2090,15 +2087,18 @@ fn compute_terrain_normal(sphere_pos: vec3<f32>, geo_normal: vec3<f32>, footprin
     let tan_world = normalize(cross(up, sphere_pos));
     let bitan_world = normalize(cross(sphere_pos, tan_world));
 
-    var gradient = terrain_gradient(sphere_pos, tan_world, bitan_world, step, FINE_RING).xy;
+    // One ring only: a second, wider ring sees whole craters and rims
+    // sitting inside it and tilts the plains around them in lobes along
+    // its axes, at up to a range-step from the rim. No local gate on the
+    // slope ratio separates that from genuine relief -- the switch itself
+    // draws rings at the distance where it trips -- so the fine ring's
+    // Hurst gain carries the unresolved relief alone.
+    let fine = terrain_gradient(sphere_pos, tan_world, bitan_world, step, FINE_RING);
+    var gradient = fine.xy;
     if (eroded > 0.0) {
-        // Each scale gets its own gain, so ranges stand out from the grain.
-        let range_step = RANGE_STEPS * step;
-        let range = terrain_gradient(sphere_pos, tan_world, bitan_world, range_step, RANGE_RING);
-        let gain = unresolved_relief_gain(step);
-        let restored = gradient * gain + range.xy * (unresolved_relief_gain(range_step) - gain);
+        let restored = gradient * unresolved_relief_gain(step);
         // High ground is cut deeply; plains stay calm.
-        let rugged = mix(PLAINS_RELIEF, 1.0, smooth_step(0.0, 0.4, range.z - uniforms.ocean_level));
+        let rugged = mix(PLAINS_RELIEF, 1.0, smooth_step(0.0, 0.4, fine.z - uniforms.ocean_level));
         gradient = mix(gradient, restored * rugged, eroded);
     }
     gradient *= clamp(uniforms.height_scale, 0.0, 10.0) * 5.0 / max(uniforms.planet_radius_km, 1.0);
@@ -2115,21 +2115,59 @@ fn compute_terrain_normal(sphere_pos: vec3<f32>, geo_normal: vec3<f32>, footprin
     return perturbed_view;
 }
 
-fn surface_relief(sphere_pos: vec3<f32>, height: f32) -> vec2<f32> {
-    let step = max(0.004, 2.0 / f32(textureDimensions(height_tex).x));
+// Slope and concavity on a ring of three axes 60 degrees apart, as in
+// terrain_gradient: an E/W/N/S cross favours its own axes and draws the
+// rim of a crater as four arcs instead of a circle.
+// Scale the albedo relief ramps are tuned at. The gradient is measured
+// at the scale the picture shows instead: a ring as wide as the craters
+// it measures shades bowl floors as flat and draws an echo circle one
+// step out from each small crater, wherever a sample pair straddles a
+// rim. At pixel scale the brightening lands on the rim itself.
+const RELIEF_REF_STEP: f32 = 0.004;
+
+fn surface_relief(sphere_pos: vec3<f32>, height: f32, footprint: f32) -> vec2<f32> {
+    var base_step = 2.0 / f32(textureDimensions(height_tex).x);
+    if (terrain_pages.tiles > 0u) { base_step = 1.5 / surface_resolution(); }
+    let step = max(base_step, min(footprint, RELIEF_REF_STEP));
     let frame = tangent_basis(sphere_pos);
-    let e = sample_surface_height(sphere_pos + frame[0] * step);
-    let w = sample_surface_height(sphere_pos - frame[0] * step);
-    let n = sample_surface_height(sphere_pos + frame[1] * step);
-    let s = sample_surface_height(sphere_pos - frame[1] * step);
-    let slope = length(vec2<f32>(e - w, n - s)) / (2.0 * step);
-    let incision = max(min(e, w), min(n, s)) - height;
+    var axis = FINE_RING;
+    var gradient = vec2<f32>(0.0);
+    var total = 0.0;
+    for (var i = 0; i < 3; i++) {
+        let offset = (frame[0] * axis.x + frame[1] * axis.y) * step;
+        let ahead = sample_surface_height(sphere_pos + offset);
+        let behind = sample_surface_height(sphere_pos - offset);
+        gradient += axis * (ahead - behind);
+        total += ahead + behind;
+        axis = vec2<f32>(0.5 * axis.x - 0.8660254 * axis.y, 0.8660254 * axis.x + 0.5 * axis.y);
+    }
+    if (abs(step - RELIEF_REF_STEP) > 1.0e-6) {
+        // Incision stays at the reference scale: it asks whether the
+        // ground around is higher, a question about the feature, not
+        // the pixel. At the fine step a resolved bowl floor reads as
+        // flat and loses its dust-free tint.
+        var axis2 = FINE_RING;
+        total = 0.0;
+        for (var i = 0; i < 3; i++) {
+            let offset = (frame[0] * axis2.x + frame[1] * axis2.y) * RELIEF_REF_STEP;
+            total += sample_surface_height(sphere_pos + offset);
+            total += sample_surface_height(sphere_pos - offset);
+            axis2 = vec2<f32>(0.5 * axis2.x - 0.8660254 * axis2.y, 0.8660254 * axis2.x + 0.5 * axis2.y);
+        }
+    }
+    // Fractal relief reads steeper the finer it is sampled; put the
+    // slope back on the reference scale so the ramps mean the same at
+    // every zoom.
+    let slope = length(gradient) / (3.0 * step) * sqrt(step / RELIEF_REF_STEP);
+    // Mean ring height above the point: positive in a bowl or valley,
+    // zero on a straight slope, negative on a ridge.
+    let incision = total / 6.0 - height;
     let valley = material_ramp(0.001, 0.012, incision);
     return vec2<f32>(slope, valley);
 }
 
 fn terrain_slope(sphere_pos: vec3<f32>) -> f32 {
-    return surface_relief(sphere_pos, sample_surface_height(sphere_pos)).x;
+    return surface_relief(sphere_pos, sample_surface_height(sphere_pos), RELIEF_REF_STEP).x;
 }
 
 // Mountain snow needs elevation, sustained cold, terrain that can retain it,
@@ -2961,7 +2999,7 @@ fn shade_surface(ndc: vec2<f32>, sun_dir: vec3<f32>, s_color: vec3<f32>,
         let mean_moisture_local = compute_moisture(rotated, height, 0.5);
         terrain_land_height = clamp(
             (height - uniforms.ocean_level) / max(1.0 - uniforms.ocean_level, 0.01), 0.0, 1.0);
-        let relief = surface_relief(rotated, height);
+        let relief = surface_relief(rotated, height, terrain_pixel_footprint);
         terrain_slope_value = relief.x;
         if (uniforms.show_biomes > 0.5) {
             if (rocky_regolith() < 1.0) {
