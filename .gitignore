@@ -77,3 +77,6 @@ data
 # Research evidence images and logs live in the ra100/kb vault (see
 # docs/research/shallow-volumetric-cloud-validation.md).
 /docs/research/artifacts/
+
+.cargo
+.cache
